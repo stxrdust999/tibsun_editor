@@ -1,0 +1,135 @@
+/** RGB triplet with 8-bit channels `[r, g, b]` in the `0..255` range. */
+export type RgbTuple = [number, number, number];
+
+/** Asset category inferred from a MIX entry filename extension. */
+export type MixEntryKind =
+  | "shp"
+  | "pal"
+  | "ini"
+  | "mix"
+  | "vxl"
+  | "hva"
+  | "tmp"
+  | "other";
+
+/** Metadata for a single file entry inside a MIX archive. */
+export interface MixEntryDto {
+  /** Unsigned 32-bit Westwood hash ID of the entry. */
+  id: number;
+  /** Zero-padded hexadecimal representation of `id`. */
+  idHex: string;
+  /** Resolved filename from LMD or known database, or `null` when unresolved. */
+  name: string | null;
+  offset: number;
+  size: number;
+  kind: MixEntryKind;
+}
+
+/** Loaded MIX archive descriptor returned by `mix_open` and `mix_open_nested`. */
+export interface MixInfoDto {
+  mixId: number;
+  name: string;
+  /** Disk path when opened from filesystem, or `null` for in-memory nested archives. */
+  path: string | null;
+  isEncrypted: boolean;
+  hasChecksum: boolean;
+  entries: MixEntryDto[];
+}
+
+/** Lightweight palette listing entry returned by `pal_list`. */
+export interface PaletteSummaryDto {
+  palId: number;
+  name: string;
+}
+
+/** Full 256-color palette returned by `pal_get`, `pal_load_file`, and `pal_load_from_mix`. */
+export interface PaletteDto {
+  palId: number;
+  name: string;
+  /** Exactly 256 RGB triplets; index `0` is transparency and `16..31` is the faction remap range. */
+  colors: RgbTuple[];
+}
+
+/** Per-frame bounding box and metadata for a loaded SHP sprite. */
+export interface ShpFrameMetaDto {
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  compression: string;
+}
+
+/** Loaded SHP document descriptor returned by SHP open/create/op commands. */
+export interface ShpInfoDto {
+  shpId: number;
+  name: string;
+  path: string | null;
+  width: number;
+  height: number;
+  frameCount: number;
+  /** True when the second half of frames (`N/2..N-1`) represents paired isometric shadows. */
+  hasPairedShadows: boolean;
+  frames: ShpFrameMetaDto[];
+}
+
+/** Compression strategy supported when saving a SHP file. */
+export type ShpCompressionMode = "rle" | "scanline" | "raw";
+
+/** Dithering algorithm used when quantizing imported PNG frames to a 256-color palette. */
+export type ShpDitherMode = "none" | "floyd-steinberg" | "ordered";
+
+/** Structural frame operations accepted by `shp_frame_op`. */
+export type ShpFrameOp =
+  | { type: "addEmpty" }
+  | { type: "duplicate"; index: number }
+  | { type: "delete"; index: number }
+  | { type: "mirrorHorizontal"; index: number }
+  | { type: "mirrorVertical"; index: number }
+  | { type: "generateAutoShadow"; sourceIndex: number };
+
+/** Decoded thumbnail payload from `shp_mix_thumbnail` (`[u16 width, u16 height]` header + RGBA). */
+export interface ShpThumbnailResult {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+}
+
+/** Native file filter descriptor passed to Tauri dialog commands. */
+export interface DialogFileFilter {
+  name: string;
+  extensions: string[];
+}
+
+/** Preset faction remap color option for Tiberian Sun palette indices `16..31`. */
+export interface RemapPreset {
+  id: string;
+  label: string;
+  rgb: RgbTuple | null;
+}
+
+/** Workbench editor tab descriptor. */
+export interface TabItem {
+  id: string;
+  title: string;
+  kind: "shp" | "welcome";
+  shpId?: number;
+  mixId?: number;
+  entryId?: number;
+  dirty: boolean;
+}
+
+/** Activity Bar navigation section identifier. */
+export type ActivitySection = "explorer" | "cameo";
+
+/** Severity level for bottom panel log entries. */
+export type WorkbenchLogLevel = "info" | "success" | "warning" | "error";
+
+/** Structured log entry displayed in the workbench bottom panel. */
+export interface WorkbenchLogEntry {
+  id: string;
+  timestamp: string;
+  level: WorkbenchLogLevel;
+  source: string;
+  message: string;
+}
