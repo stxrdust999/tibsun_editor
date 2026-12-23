@@ -1,14 +1,11 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Motor de contexto, VFS em camadas, auto-seleção de paleta e validação cruzada para Tiberian Sun / Firestorm.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod game_detect;
+pub mod palette_selector;
+pub mod validator;
+pub mod vfs;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use game_detect::{DetectedGameInstall, detect_tibsun_installations, inspect_game_directory};
+pub use palette_selector::recommend_palette_name;
+pub use validator::{DiagnosticSeverity, IniDiagnostic, validate_ini_against_vfs};
+pub use vfs::{AssetLocation, GameVfs, IndexedPalette};
