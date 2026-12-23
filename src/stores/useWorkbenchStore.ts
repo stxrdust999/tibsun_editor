@@ -1,12 +1,15 @@
 import { create } from "zustand";
-import { shpClose } from "../services/tauri/commands";
+import { iniClose, shpClose } from "../services/tauri/commands";
 import type {
   ActivitySection,
+  IniInfoDto,
+  IniSectionDto,
   ShpInfoDto,
   TabItem,
   WorkbenchLogEntry,
   WorkbenchLogLevel,
 } from "../types/ipc";
+import { useDiagnosticsStore } from "./useDiagnosticsStore";
 
 const WELCOME_TAB_ID = "welcome";
 const MAX_LOG_ENTRIES = 200;
@@ -21,15 +24,24 @@ interface WorkbenchState {
   quickOpenVisible: boolean;
   /** Cached SHP metadata indexed by `shpId` for instant access across tabs and studios. */
   shpDocuments: Record<number, ShpInfoDto>;
+  /** Cached INI documents indexed by `iniId` for the CodeMirror editor and outline inspector. */
+  iniDocuments: Record<number, IniInfoDto>;
   logs: WorkbenchLogEntry[];
   openShpTab: (
     shpInfo: ShpInfoDto,
     source?: { mixId?: number; entryId?: number },
   ) => void;
   updateShpInfo: (shpInfo: ShpInfoDto) => void;
+  openIniTab: (
+    iniInfo: IniInfoDto,
+    source?: { mixId?: number; entryId?: number },
+  ) => void;
+  updateIniDocument: (iniId: number, content: string, sections: IniSectionDto[]) => void;
+  updateIniPath: (iniId: number, path: string, name?: string) => void;
   closeTab: (tabId: string) => Promise<void>;
   setActiveTab: (tabId: string) => void;
   setTabDirty: (shpId: number, dirty: boolean) => void;
+  setIniTabDirty: (iniId: number, dirty: boolean) => void;
   setActiveSection: (section: ActivitySection) => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
@@ -65,6 +77,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   bottomPanelOpen: false,
   quickOpenVisible: false,
   shpDocuments: {},
+  iniDocuments: {},
   logs: [
     {
       id: "boot-0",
@@ -122,6 +135,82 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }));
   },
 
+  openIniTab: (iniInfo, source) => {
+    const tabId = `ini-${iniInfo.iniId}`;
+    const existingTab = get().tabs.find((tab) => tab.id === tabId);
+
+    set((state) => {
+      const updatedIniDocuments = {
+        ...state.iniDocuments,
+        [iniInfo.iniId]: iniInfo,
+      };
+
+      if (existingTab) {
+        return {
+          activeTabId: tabId,
+          iniDocuments: updatedIniDocuments,
+        };
+      }
+
+      const newTab: TabItem = {
+        id: tabId,
+        title: iniInfo.name,
+        kind: "ini",
+        iniId: iniInfo.iniId,
+        mixId: source?.mixId,
+        entryId: source?.entryId,
+        dirty: false,
+      };
+
+      return {
+        tabs: [...state.tabs, newTab],
+        activeTabId: tabId,
+        iniDocuments: updatedIniDocuments,
+      };
+    });
+  },
+
+  updateIniDocument: (iniId, content, sections) => {
+    set((state) => {
+      const existingDocument = state.iniDocuments[iniId];
+      if (!existingDocument) return state;
+
+      return {
+        iniDocuments: {
+          ...state.iniDocuments,
+          [iniId]: {
+            ...existingDocument,
+            content,
+            sections,
+          },
+        },
+        tabs: state.tabs.map((tab) => (tab.iniId === iniId ? { ...tab, dirty: true } : tab)),
+      };
+    });
+  },
+
+  updateIniPath: (iniId, path, name) => {
+    set((state) => {
+      const existingDocument = state.iniDocuments[iniId];
+      if (!existingDocument) return state;
+
+      const resolvedName = name ?? existingDocument.name;
+      return {
+        iniDocuments: {
+          ...state.iniDocuments,
+          [iniId]: {
+            ...existingDocument,
+            path,
+            name: resolvedName,
+          },
+        },
+        tabs: state.tabs.map((tab) =>
+          tab.iniId === iniId ? { ...tab, title: resolvedName, dirty: false } : tab,
+        ),
+      };
+    });
+  },
+
   closeTab: async (tabId) => {
     const targetTab = get().tabs.find((tab) => tab.id === tabId);
     if (!targetTab) return;
@@ -138,10 +227,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
     }
 
+    if (targetTab.kind === "ini" && targetTab.iniId !== undefined) {
+      const closingDocument = get().iniDocuments[targetTab.iniId];
+      if (closingDocument) useDiagnosticsStore.getState().clearForFile(closingDocument.name);
+
+      try {
+        await iniClose(targetTab.iniId);
+      } catch (error) {
+        get().addLog(
+          "warning",
+          "INI",
+          `Não foi possível liberar o INI #${targetTab.iniId}: ${String(error)}`,
+        );
+      }
+    }
+
     set((state) => {
       const remainingTabs = state.tabs.filter((tab) => tab.id !== tabId);
-      const nextDocuments = { ...state.shpDocuments };
-      if (targetTab.shpId !== undefined) delete nextDocuments[targetTab.shpId];
+      const nextShpDocuments = { ...state.shpDocuments };
+      const nextIniDocuments = { ...state.iniDocuments };
+      if (targetTab.shpId !== undefined) delete nextShpDocuments[targetTab.shpId];
+      if (targetTab.iniId !== undefined) delete nextIniDocuments[targetTab.iniId];
 
       if (remainingTabs.length === 0) {
         return {
@@ -154,7 +260,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             },
           ],
           activeTabId: WELCOME_TAB_ID,
-          shpDocuments: nextDocuments,
+          shpDocuments: nextShpDocuments,
+          iniDocuments: nextIniDocuments,
         };
       }
 
@@ -167,7 +274,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return {
         tabs: remainingTabs,
         activeTabId: nextActiveTabId,
-        shpDocuments: nextDocuments,
+        shpDocuments: nextShpDocuments,
+        iniDocuments: nextIniDocuments,
       };
     });
   },
@@ -177,6 +285,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setTabDirty: (shpId, dirty) => {
     set((state) => ({
       tabs: state.tabs.map((tab) => (tab.shpId === shpId ? { ...tab, dirty } : tab)),
+    }));
+  },
+
+  setIniTabDirty: (iniId, dirty) => {
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.iniId === iniId ? { ...tab, dirty } : tab)),
     }));
   },
 

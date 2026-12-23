@@ -1,4 +1,5 @@
 import {
+  FileCode2,
   FileImage,
   FilePlus2,
   FolderArchive,
@@ -9,6 +10,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  iniOpenFile,
   openFileDialog,
   shpCreateNew,
   shpImportPng,
@@ -24,12 +26,14 @@ import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
  */
 export function WelcomeView() {
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const openMixFile = useMixStore((state) => state.openMixFile);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const loadPaletteFile = usePaletteStore((state) => state.loadPaletteFile);
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
   const handleOpenMix = async () => {
     try {
@@ -51,9 +55,29 @@ export function WelcomeView() {
       });
       if (typeof selected !== "string") return;
       const shpInfo = await shpOpenFile(selected);
+      await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
       openShpTab(shpInfo);
     } catch (error) {
       addLog("error", "SHP", `Erro ao abrir arquivo SHP: ${String(error)}`);
+    }
+  };
+
+  const handleOpenIni = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir arquivo INI",
+        filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
+      });
+      if (typeof selected !== "string") return;
+      const iniInfo = await iniOpenFile(selected);
+      openIniTab(iniInfo);
+      addLog(
+        "success",
+        "INI",
+        `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+      );
+    } catch (error) {
+      addLog("error", "INI", `Erro ao abrir arquivo INI: ${String(error)}`);
     }
   };
 
@@ -158,6 +182,20 @@ export function WelcomeView() {
               <div className="text-sm font-medium text-zinc-100">Abrir Sprite .shp</div>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Edite frames pixel-a-pixel com Live Preview 1:1/2:1, sombras pareadas e remap.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleOpenIni()}
+            className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-left transition-colors hover:border-emerald-500/50 hover:bg-zinc-950"
+          >
+            <FileCode2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+            <div>
+              <div className="text-sm font-medium text-zinc-100">Abrir Config .ini</div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Edite rules.ini e art.ini com validação cruzada VFS, Frame Budget e Ctrl+Click.
               </p>
             </div>
           </button>

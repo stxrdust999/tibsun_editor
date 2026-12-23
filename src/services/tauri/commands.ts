@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  DetectedGameInstallDto,
   DialogFileFilter,
+  GameStatusDto,
+  IniDiagnosticDto,
+  IniInfoDto,
+  IniSectionDto,
   MixInfoDto,
   PaletteDto,
   PaletteSummaryDto,
@@ -278,4 +283,75 @@ export async function shpMixThumbnail(
     palId,
   });
   return decodeThumbnailBuffer(payload);
+}
+
+/* ---------------------------- GAME & VFS IPC ----------------------------- */
+
+/** Scans common installation paths for local Tiberian Sun / Firestorm directories. */
+export async function gameDetectInstalls(): Promise<DetectedGameInstallDto[]> {
+  return invoke<DetectedGameInstallDto[]>("game_detect_installs");
+}
+
+/** Configures the active game directory, indexes its MIX archives in the VFS, and registers all `.pal` files. */
+export async function gameSetDirectory(path: string): Promise<GameStatusDto> {
+  return invoke<GameStatusDto>("game_set_directory", { path });
+}
+
+/** Returns the current game directory, VFS index count, and registered palettes. */
+export async function gameGetStatus(): Promise<GameStatusDto> {
+  return invoke<GameStatusDto>("game_get_status");
+}
+
+/** Selects the recommended palette for a SHP sprite based on filename and dimensions, or `null` if unavailable. */
+export async function palAutoSelect(
+  filename: string,
+  width: number,
+  height: number,
+): Promise<PaletteDto | null> {
+  return invoke<PaletteDto | null>("pal_auto_select", { filename, width, height });
+}
+
+/** Resolves a SHP asset by name from the game VFS or open MIX archives and opens it as a SHP document. */
+export async function vfsOpenAssetAsShp(assetName: string): Promise<ShpInfoDto> {
+  return invoke<ShpInfoDto>("vfs_open_asset_as_shp", { assetName });
+}
+
+/** Resolves an INI asset by name from the game VFS or open MIX archives and opens it as an INI document. */
+export async function vfsOpenAssetAsIni(assetName: string): Promise<IniInfoDto> {
+  return invoke<IniInfoDto>("vfs_open_asset_as_ini", { assetName });
+}
+
+/* -------------------------------- INI IPC -------------------------------- */
+
+/** Opens a standalone `.ini` file from disk and parses its sections. */
+export async function iniOpenFile(path: string): Promise<IniInfoDto> {
+  return invoke<IniInfoDto>("ini_open_file", { path });
+}
+
+/** Opens an `.ini` entry directly from an open MIX archive. */
+export async function iniOpenFromMix(mixId: number, entryId: number): Promise<IniInfoDto> {
+  return invoke<IniInfoDto>("ini_open_from_mix", { mixId, entryId });
+}
+
+/** Updates an open INI document's text in backend state and returns its refreshed section outline. */
+export async function iniUpdateContent(
+  iniId: number,
+  content: string,
+): Promise<IniSectionDto[]> {
+  return invoke<IniSectionDto[]>("ini_update_content", { iniId, content });
+}
+
+/** Saves an open INI document to disk at the given path. */
+export async function iniSave(iniId: number, path: string): Promise<void> {
+  await invoke<void>("ini_save", { iniId, path });
+}
+
+/** Closes and releases an open INI document from backend memory. */
+export async function iniClose(iniId: number): Promise<void> {
+  await invoke<void>("ini_close", { iniId });
+}
+
+/** Runs cross-file INI validation (including VFS asset checks and Frame Budget) for an open INI document. */
+export async function iniValidate(iniId: number): Promise<IniDiagnosticDto[]> {
+  return invoke<IniDiagnosticDto[]>("ini_validate", { iniId });
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
+import { IniEditor } from "../../features/ini-editor/IniEditor";
 import { MixExplorer } from "../../features/mix-explorer/MixExplorer";
 import { ShpStudio } from "../../features/shp-studio/ShpStudio";
+import { useGameStore } from "../../stores/useGameStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import { ActivityBar } from "./ActivityBar";
@@ -26,12 +28,22 @@ export function WorkbenchLayout() {
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
 
   const loadDefaultPalettes = usePaletteStore((state) => state.loadDefaultPalettes);
+  const detectInstalls = useGameStore((state) => state.detectInstalls);
+  const setGameDirectory = useGameStore((state) => state.setGameDirectory);
   const isResizingRef = useRef(false);
 
-  /** Loads the backend default palette once on startup so rendering works immediately. */
+  /** Loads default palettes and silently detects local Tiberian Sun installations on startup. */
   useEffect(() => {
-    void loadDefaultPalettes();
-  }, [loadDefaultPalettes]);
+    const initializeWorkbench = async () => {
+      await loadDefaultPalettes();
+      const installs = await detectInstalls();
+      if (!useGameStore.getState().gameDir && installs.length === 1) {
+        await setGameDirectory(installs[0].path);
+      }
+    };
+
+    void initializeWorkbench();
+  }, [loadDefaultPalettes, detectInstalls, setGameDirectory]);
 
   /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`). */
   useEffect(() => {
@@ -126,7 +138,9 @@ export function WorkbenchLayout() {
           {/* active studio viewport - section */}
           <main className="min-h-0 flex-1 overflow-hidden">
             {activeTab && activeTab.kind === "shp" && activeTab.shpId !== undefined ? (
-              <ShpStudio key={activeTab.shpId} shpId={activeTab.shpId} />
+              <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />
+            ) : activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined ? (
+              <IniEditor key={`ini-${activeTab.iniId}`} iniId={activeTab.iniId} />
             ) : (
               <WelcomeView />
             )}

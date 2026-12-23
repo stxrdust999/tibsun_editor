@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
+  iniOpenFromMix,
   mixExtractAll,
   mixExtractEntry,
   openDirectoryDialog,
@@ -67,8 +68,10 @@ export function MixExplorer() {
 
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const loadPaletteFromMix = usePaletteStore((state) => state.loadPaletteFromMix);
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -148,7 +151,7 @@ export function MixExplorer() {
     if (navigationStack.length > 1) navigateToStackIndex(navigationStack.length - 2);
   }
 
-  /** Opens SHP entries in ShpStudio, activates PAL entries, or enters nested MIX archives. */
+  /** Opens SHP/INI entries in their studios, activates PAL entries, or enters nested MIX archives. */
   async function handleActivateEntry(entry: MixEntryDto) {
     if (!activeArchive) return;
 
@@ -156,6 +159,7 @@ export function MixExplorer() {
       setIsBusyAction(true);
       try {
         const shpInfo = await shpOpenFromMix(activeArchive.mixId, entry.id);
+        await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
         openShpTab(shpInfo, { mixId: activeArchive.mixId, entryId: entry.id });
         addLog(
           "success",
@@ -164,6 +168,24 @@ export function MixExplorer() {
         );
       } catch (error) {
         addLog("error", "SHP", `Falha ao abrir SHP do MIX: ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    if (entry.kind === "ini") {
+      setIsBusyAction(true);
+      try {
+        const iniInfo = await iniOpenFromMix(activeArchive.mixId, entry.id);
+        openIniTab(iniInfo, { mixId: activeArchive.mixId, entryId: entry.id });
+        addLog(
+          "success",
+          "INI",
+          `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+        );
+      } catch (error) {
+        addLog("error", "INI", `Falha ao abrir INI do MIX: ${String(error)}`);
       } finally {
         setIsBusyAction(false);
       }
@@ -238,6 +260,7 @@ export function MixExplorer() {
   const canOpenSelectedEntry =
     activeSelectedEntry !== null &&
     (activeSelectedEntry.kind === "shp" ||
+      activeSelectedEntry.kind === "ini" ||
       activeSelectedEntry.kind === "pal" ||
       activeSelectedEntry.kind === "mix");
 

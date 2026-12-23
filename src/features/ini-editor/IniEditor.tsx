@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  iniSave,
+  iniUpdateContent,
+  iniValidate,
+  saveFileDialog,
+  vfsOpenAssetAsShp,
+} from "../../services/tauri/commands";
+import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
+import { usePaletteStore } from "../../stores/usePaletteStore";
+import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
+import type { IniSectionDto } from "../../types/ipc";
+import { IniCodeMirror } from "./components/IniCodeMirror";
+import type { IniJumpRequest } from "./components/IniCodeMirror";
+import { IniOutlineInspector } from "./components/IniOutlineInspector";
+import { IniToolbar } from "./components/IniToolbar";
+
+/** Props for the main INI Editor view. */
+export interface IniEditorProps {
+  iniId: number;
+}
+
+/** Debounce delay in milliseconds before syncing edits and re-validating an INI document. */
+const VALIDATE_DEBOUNCE_MS = 600;
+
+/** Extracts the basename from a Windows or POSIX file path. */
+function extractFileName(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1] || filePath;
+}
+
+/**
+ * Full-featured Tiberian Sun INI Editor combining CodeMirror 6, live cross-file validation,
+ * `Ctrl+Click` Go-to-Asset / Go-to-Section navigation, and the 4th-zone Section Outline Inspector.
+ */
+export function IniEditor({ iniId }: IniEditorProps) {
+  const iniDocument = useWorkbenchStore((state) => state.iniDocuments[iniId]);
+  const isDirty = useWorkbenchStore(
+    (state) => state.tabs.find((tab) => tab.iniId === iniId)?.dirty ?? false,
+  );
+  const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const updateIniDocument = useWorkbenchStore((state) => state.updateIniDocument);
+  const updateIniPath = useWorkbenchStore((state) => state.updateIniPath);
+  const setIniTabDirty = useWorkbenchStore((state) => state.setIniTabDirty);
+  const addLog = useWorkbenchStore((state) => state.addLog);
+
+  const allDiagnostics = useDiagnosticsStore((state) => state.diagnostics);
+  const isValidating = useDiagnosticsStore((state) => state.isValidating);
+  const pendingJumpTarget = useDiagnosticsStore((state) => state.pendingJumpTarget);
+  const setIsValidating = useDiagnosticsStore((state) => state.setIsValidating);
+  const setDiagnostics = useDiagnosticsStore((state) => state.setDiagnostics);
+  const clearJumpTarget = useDiagnosticsStore((state) => state.clearJumpTarget);
+
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
+
+  const [localContent, setLocalContent] = useState(iniDocument?.content ?? "");
+  const [isSaving, setIsSaving] = useState(false);
+  const [jumpRequest, setJumpRequest] = useState<IniJumpRequest | null>(null);
+
+  const localContentRef = useRef(localContent);
+  localContentRef.current = localContent;
+
+  const hasUnsyncedEditRef = useRef(false);
+  const debounceTimerRef = useRef<number | null>(null);
+  const jumpTokenRef = useRef(0);
+
+  /** Syncs local editor text when switching to a different `iniId`. */
+  useEffect(() => {
+    setLocalContent(iniDocument?.content ?? "");
+    hasUnsyncedEditRef.current = false;
+  }, [iniId]);
+
+  /** Filters global diagnostics down to entries belonging to the active INI file. */
+  const fileDiagnostics = useMemo(() => {
+    if (!iniDocument) return [];
+    const normalizedName = iniDocument.name.toLowerCase();
+    return allDiagnostics.filter((entry) => entry.file.toLowerCase() === normalizedName);
+  }, [allDiagnostics, iniDocument]);
+
+  const { errorCount, warningCount } = useMemo(() => {
+    let errors = 0;
+    let warnings = 0;
+    for (const diagnostic of fileDiagnostics) {
+      if (diagnostic.severity === "error") errors += 1;
+      else if (diagnostic.severity === "warning") warnings += 1;
+    }
+    return { errorCount: errors, warningCount: warnings };
+  }, [fileDiagnostics]);
+
+  const requestEditorJump = useCallback((line: number): void => {
+    jumpTokenRef.current += 1;
+    setJumpRequest({ line, token: jumpTokenRef.current });
+  }, []);
+
+  /** Pushes pending local edits to Rust and updates the parsed section outline in the store. */
+  const syncContentWithBackend = useCallback(async (): Promise<void> => {
+    if (!hasUnsyncedEditRef.current) return;
+    const latestContent = localContentRef.current;
+    const updatedSections = await iniUpdateContent(iniId, latestContent);
+    hasUnsyncedEditRef.current = false;
+    updateIniDocument(iniId, latestContent, updatedSections);
+  }, [iniId, updateIniDocument]);
+
+  /** Runs cross-file validation (VFS references + Frame Budget) and stores diagnostics for this file. */
+  const runValidation = useCallback(async (): Promise<void> => {
+    const currentDoc = useWorkbenchStore.getState().iniDocuments[iniId];
+    if (!currentDoc) return;
+
+    setIsValidating(true);
+    try {
+      await syncContentWithBackend();
+      const diagnostics = await iniValidate(iniId);
+      setDiagnostics(currentDoc.name, diagnostics);
+    } catch (error) {
+      addLog("error", "INI", `Falha ao validar "${currentDoc.name}": ${String(error)}`);
+    } finally {
+      setIsValidating(false);
+    }
+  }, [addLog, iniId, setDiagnostics, setIsValidating, syncContentWithBackend]);
+
+  /** Runs an initial validation pass whenever an INI document is opened. */
+  useEffect(() => {
+    if (!iniDocument) return;
+    void runValidation();
+  }, [iniId, runValidation]);
+
+  /** Clears pending debounce timer on unmount to prevent stale IPC calls. */
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current !== null) window.clearTimeout(debounceTimerRef.current);
+    };
+  }, []);
+
+  /** Consumes external jump requests dispatched from the `BottomPanel` Problems tab. */
+  useEffect(() => {
+    if (!pendingJumpTarget || pendingJumpTarget.iniId !== iniId) return;
+    requestEditorJump(pendingJumpTarget.line);
+    clearJumpTarget();
+  }, [clearJumpTarget, iniId, pendingJumpTarget, requestEditorJump]);
+
+  const handleContentChange = useCallback(
+    (nextContent: string): void => {
+      setLocalContent(nextContent);
+      localContentRef.current = nextContent;
+      hasUnsyncedEditRef.current = true;
+      setIniTabDirty(iniId, true);
+
+      if (debounceTimerRef.current !== null) window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = window.setTimeout(() => {
+        debounceTimerRef.current = null;
+        void runValidation();
+      }, VALIDATE_DEBOUNCE_MS);
+    },
+    [iniId, runValidation, setIniTabDirty],
+  );
+
+  const handleValidateNow = useCallback((): void => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    void runValidation();
+  }, [runValidation]);
+
+  const handleSave = useCallback(async (): Promise<void> => {
+    const currentDoc = useWorkbenchStore.getState().iniDocuments[iniId];
+    if (!currentDoc || isSaving) return;
+
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    setIsSaving(true);
+    try {
+      await syncContentWithBackend();
+
+      let targetPath = currentDoc.path;
+      if (!targetPath) {
+        targetPath = await saveFileDialog({
+          title: "Salvar arquivo INI",
+          defaultPath: currentDoc.name,
+          filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
+        });
+        if (!targetPath) return;
+      }
+
+      await iniSave(iniId, targetPath);
+      updateIniPath(iniId, targetPath, extractFileName(targetPath));
+      setIniTabDirty(iniId, false);
+      addLog("success", "INI", `Arquivo "${extractFileName(targetPath)}" salvo em disco.`);
+    } catch (error) {
+      addLog("error", "INI", `Erro ao salvar "${currentDoc.name}": ${String(error)}`);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, updateIniPath]);
+
+  /** Opens a SHP sprite referenced by `Image=`/`Cameo=`/`ActiveAnim*=` directly in `ShpStudio`. */
+  const handleOpenAsset = useCallback(
+    async (assetName: string): Promise<void> => {
+      try {
+        const shpInfo = await vfsOpenAssetAsShp(assetName);
+        openShpTab(shpInfo);
+        await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
+        addLog("info", "INI", `Asset "${shpInfo.name}" aberto via Ctrl+Click.`);
+      } catch (error) {
+        addLog(
+          "warning",
+          "INI",
+          `Asset "${assetName}" não encontrado no VFS ou MIX aberto: ${String(error)}`,
+        );
+      }
+    },
+    [addLog, applyAutoPalette, openShpTab],
+  );
+
+  const handleJumpToSection = useCallback(
+    (section: IniSectionDto): void => {
+      requestEditorJump(section.startLine);
+    },
+    [requestEditorJump],
+  );
+
+  if (!iniDocument) {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-zinc-950 text-sm text-zinc-400">
+        Documento INI #{iniId} não encontrado na sessão atual.
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 overflow-hidden bg-zinc-950">
+      {/* main ini editor column - section */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* ini toolbar - component */}
+        <IniToolbar
+          fileName={iniDocument.name}
+          filePath={iniDocument.path}
+          isDirty={isDirty}
+          isSaving={isSaving}
+          isValidating={isValidating}
+          errorCount={errorCount}
+          warningCount={warningCount}
+          onSave={() => void handleSave()}
+          onValidateNow={handleValidateNow}
+        />
+
+        {/* codemirror 6 surface - component */}
+        <IniCodeMirror
+          content={localContent}
+          diagnostics={fileDiagnostics}
+          sections={iniDocument.sections}
+          jumpRequest={jumpRequest}
+          onChange={handleContentChange}
+          onSave={() => void handleSave()}
+          onOpenAsset={(assetName) => void handleOpenAsset(assetName)}
+          onJumpToSection={handleJumpToSection}
+        />
+      </div>
+
+      {/* outline & diagnostics inspector (4th zone) - component */}
+      <IniOutlineInspector
+        sections={iniDocument.sections}
+        diagnostics={fileDiagnostics}
+        onJumpToLine={requestEditorJump}
+      />
+    </div>
+  );
+}

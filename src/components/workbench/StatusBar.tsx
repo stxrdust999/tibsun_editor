@@ -1,5 +1,22 @@
-import { AlertTriangle, FolderArchive, Palette, Search, Terminal, XCircle } from "lucide-react";
-import { openFileDialog } from "../../services/tauri/commands";
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  FolderArchive,
+  FolderCog,
+  FolderOpen,
+  Loader2,
+  Palette,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Terminal,
+  X,
+  XCircle,
+} from "lucide-react";
+import { openDirectoryDialog, openFileDialog } from "../../services/tauri/commands";
+import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
+import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
 import { REMAP_PRESETS, usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -11,16 +28,34 @@ function isSameRgb(first: RgbTuple | null, second: RgbTuple | null): boolean {
   return first[0] === second[0] && first[1] === second[1] && first[2] === second[2];
 }
 
+/** Shortens long filesystem paths for compact display in the Status Bar. */
+function formatCompactGamePath(path: string): string {
+  if (path.length <= 28) return path;
+  const normalized = path.replace(/\//g, "\\");
+  const segments = normalized.split("\\").filter((segment) => segment.length > 0);
+  if (segments.length <= 2) return normalized;
+  return `${segments[0]}\\…\\${segments[segments.length - 1]}`;
+}
+
 /**
  * Compact IDE status bar pinned to the bottom of the workbench.
- * Exposes diagnostics counters, active palette switching, faction remap selection,
- * and Quick Open access.
+ * Exposes diagnostics counters, Tiberian Sun game directory configuration popover,
+ * Auto-Palette toggle, active palette switching, faction remap selection, and Quick Open.
  */
 export function StatusBar() {
-  const logs = useWorkbenchStore((state) => state.logs);
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const addLog = useWorkbenchStore((state) => state.addLog);
+
+  const diagnostics = useDiagnosticsStore((state) => state.diagnostics);
+
+  const gameDir = useGameStore((state) => state.gameDir);
+  const detectedInstalls = useGameStore((state) => state.detectedInstalls);
+  const indexedFilesCount = useGameStore((state) => state.indexedFilesCount);
+  const mixFiles = useGameStore((state) => state.mixFiles);
+  const isIndexing = useGameStore((state) => state.isIndexing);
+  const detectInstalls = useGameStore((state) => state.detectInstalls);
+  const setGameDirectory = useGameStore((state) => state.setGameDirectory);
 
   const rootMixCount = useMixStore((state) => state.rootMixIds.length);
 
@@ -28,15 +63,56 @@ export function StatusBar() {
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const activePalette = usePaletteStore((state) => state.activePalette);
   const remapColor = usePaletteStore((state) => state.remapColor);
+  const autoPaletteEnabled = usePaletteStore((state) => state.autoPaletteEnabled);
   const selectPalette = usePaletteStore((state) => state.selectPalette);
   const loadPaletteFile = usePaletteStore((state) => state.loadPaletteFile);
   const setRemapColor = usePaletteStore((state) => state.setRemapColor);
+  const setAutoPaletteEnabled = usePaletteStore((state) => state.setAutoPaletteEnabled);
 
-  const errorCount = logs.filter((entry) => entry.level === "error").length;
-  const warningCount = logs.filter((entry) => entry.level === "warning").length;
+  const [gamePopoverOpen, setGamePopoverOpen] = useState(false);
+  const popoverContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const errorCount = diagnostics.filter((entry) => entry.severity === "error").length;
+  const warningCount = diagnostics.filter((entry) => entry.severity === "warning").length;
 
   const activePreset =
     REMAP_PRESETS.find((preset) => isSameRgb(preset.rgb, remapColor)) ?? REMAP_PRESETS[0];
+
+  /** Closes the game directory popover when clicking outside of it. */
+  useEffect(() => {
+    if (!gamePopoverOpen) return;
+
+    const handleOutsideMouseDown = (event: MouseEvent) => {
+      if (
+        popoverContainerRef.current &&
+        !popoverContainerRef.current.contains(event.target as Node)
+      ) {
+        setGamePopoverOpen(false);
+      }
+    };
+
+    window.addEventListener("mousedown", handleOutsideMouseDown);
+    return () => window.removeEventListener("mousedown", handleOutsideMouseDown);
+  }, [gamePopoverOpen]);
+
+  const handleChooseGameFolder = async () => {
+    try {
+      const selectedDir = await openDirectoryDialog({
+        title: "Selecionar pasta do Tiberian Sun / Firestorm",
+        defaultPath: gameDir ?? undefined,
+      });
+      if (!selectedDir) return;
+      await setGameDirectory(selectedDir);
+      setGamePopoverOpen(false);
+    } catch (error) {
+      addLog("error", "Jogo", `Erro ao escolher pasta do jogo: ${String(error)}`);
+    }
+  };
+
+  const handleSelectDetectedInstall = async (installPath: string) => {
+    await setGameDirectory(installPath);
+    setGamePopoverOpen(false);
+  };
 
   const handlePaletteSelectChange = async (value: string) => {
     if (value === "__load__") {
@@ -62,14 +138,14 @@ export function StatusBar() {
   };
 
   return (
-    <footer className="flex h-6 shrink-0 items-center justify-between border-t border-zinc-800/90 bg-zinc-950 px-2.5 text-[11px] text-zinc-400 select-none">
-      {/* left diagnostics - section */}
+    <footer className="relative flex h-6 shrink-0 items-center justify-between border-t border-zinc-800/90 bg-zinc-950 px-2.5 text-[11px] text-zinc-400 select-none">
+      {/* left diagnostics & game directory - section */}
       <div className="flex items-center gap-3">
-        {/* logs button - action */}
+        {/* problems & logs trigger - action */}
         <button
           type="button"
           onClick={toggleBottomPanel}
-          title="Alternar painel de Logs / Problemas (Ctrl+J)"
+          title="Alternar painel de Problemas / Logs (Ctrl+J)"
           className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-zinc-800 hover:text-zinc-200"
         >
           <Terminal className="h-3 w-3 text-amber-400" />
@@ -83,15 +159,171 @@ export function StatusBar() {
           </span>
         </button>
 
+        {/* game directory selector - component */}
+        <div ref={popoverContainerRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setGamePopoverOpen((open) => !open)}
+            title={
+              gameDir
+                ? `Pasta do Tiberian Sun: ${gameDir} (${indexedFilesCount} arquivos no VFS)`
+                : "Configurar pasta de instalação do Tiberian Sun"
+            }
+            className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors ${
+              gameDir
+                ? "text-emerald-300 hover:bg-zinc-800"
+                : "text-amber-300 hover:bg-zinc-800"
+            }`}
+          >
+            {isIndexing ? (
+              <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
+            ) : (
+              <FolderCog className="h-3 w-3 shrink-0" />
+            )}
+            <span className="max-w-64 truncate">
+              {isIndexing
+                ? "Indexando TS..."
+                : gameDir
+                  ? `TS: ${formatCompactGamePath(gameDir)} (${palettes.length} paletas)`
+                  : `Configurar pasta do TS${
+                      detectedInstalls.length > 0 ? ` (${detectedInstalls.length} detectada)` : ""
+                    }`}
+            </span>
+          </button>
+
+          {/* game directory popover - component */}
+          {gamePopoverOpen && (
+            <div className="absolute bottom-7 left-0 z-50 w-96 rounded-lg border border-zinc-700/90 bg-zinc-900 p-3 text-xs text-zinc-200 shadow-2xl">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="font-semibold text-zinc-100">
+                  Pasta do Jogo (Tiberian Sun / Firestorm)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGamePopoverOpen(false)}
+                  aria-label="Fechar seletor de pasta do jogo"
+                  className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {gameDir ? (
+                <div className="mb-3 rounded border border-emerald-500/30 bg-emerald-500/10 p-2 text-[11px]">
+                  <div className="truncate font-mono text-emerald-200" title={gameDir}>
+                    {gameDir}
+                  </div>
+                  <div className="mt-1 text-zinc-400">
+                    {indexedFilesCount} arquivos indexados · {mixFiles.length} MIXs ·{" "}
+                    {palettes.length} paletas
+                  </div>
+                </div>
+              ) : (
+                <p className="mb-3 text-[11px] text-zinc-400">
+                  Configure a pasta do jogo para habilitar VFS, Auto-Paleta, validação cruzada INI e
+                  Ctrl+Click para abrir assets.
+                </p>
+              )}
+
+              {/* detected installations - section */}
+              <div className="mb-3 space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  <span>Instalações Detectadas ({detectedInstalls.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => void detectInstalls()}
+                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                    <span>Reescanear</span>
+                  </button>
+                </div>
+
+                {detectedInstalls.length === 0 ? (
+                  <p className="rounded border border-zinc-800 bg-zinc-950/60 px-2.5 py-2 text-[11px] text-zinc-500">
+                    Nenhuma instalação detectada automaticamente nos caminhos padrão.
+                  </p>
+                ) : (
+                  <ul className="max-h-36 space-y-1 overflow-y-auto">
+                    {detectedInstalls.map((install) => {
+                      const isCurrent =
+                        gameDir !== null &&
+                        gameDir.toLowerCase() === install.path.toLowerCase();
+                      return (
+                        <li key={install.path}>
+                          <button
+                            type="button"
+                            disabled={isIndexing}
+                            onClick={() => void handleSelectDetectedInstall(install.path)}
+                            className={`flex w-full items-center justify-between gap-2 rounded border px-2 py-1.5 text-left transition-colors ${
+                              isCurrent
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                                : "border-zinc-800 bg-zinc-950/70 text-zinc-300 hover:border-amber-500/50 hover:bg-zinc-800"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-medium">{install.label}</span>
+                                {install.hasFirestorm && (
+                                  <span className="rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] text-amber-300">
+                                    FS
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className="truncate font-mono text-[10px] text-zinc-500"
+                                title={install.path}
+                              >
+                                {install.path} ({install.mixCount} MIXs)
+                              </div>
+                            </div>
+                            {isCurrent && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              {/* manual folder picker - action */}
+              <button
+                type="button"
+                disabled={isIndexing}
+                onClick={() => void handleChooseGameFolder()}
+                className="flex w-full items-center justify-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                <span>Escolher pasta manualmente...</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* mix count - section */}
-        <span className="flex items-center gap-1 text-zinc-500">
+        <span className="hidden items-center gap-1 text-zinc-500 md:flex">
           <FolderArchive className="h-3 w-3" />
           {rootMixCount} MIX aberto{rootMixCount === 1 ? "" : "s"}
         </span>
       </div>
 
       {/* right controls - section */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        {/* auto palette toggle - action */}
+        <button
+          type="button"
+          onClick={() => setAutoPaletteEnabled(!autoPaletteEnabled)}
+          title="Ativar ou desativar seleção automática de paleta ao abrir sprites SHP"
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
+            autoPaletteEnabled
+              ? "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+              : "bg-zinc-900 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
+          }`}
+        >
+          <Sparkles className="h-3 w-3" />
+          <span>Auto-PAL: {autoPaletteEnabled ? "ON" : "OFF"}</span>
+        </button>
+
         {/* active palette selector - field */}
         <label className="flex items-center gap-1.5">
           <Palette className="h-3 w-3 text-amber-400" />

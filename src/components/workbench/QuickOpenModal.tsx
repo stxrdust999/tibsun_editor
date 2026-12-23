@@ -7,7 +7,7 @@ import {
   Palette,
   Search,
 } from "lucide-react";
-import { shpOpenFromMix } from "../../services/tauri/commands";
+import { iniOpenFromMix, shpOpenFromMix } from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -75,6 +75,7 @@ export function QuickOpenModal() {
   const quickOpenVisible = useWorkbenchStore((state) => state.quickOpenVisible);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const sidebarVisible = useWorkbenchStore((state) => state.sidebarVisible);
   const toggleSidebar = useWorkbenchStore((state) => state.toggleSidebar);
   const addLog = useWorkbenchStore((state) => state.addLog);
@@ -83,6 +84,7 @@ export function QuickOpenModal() {
   const openNestedMix = useMixStore((state) => state.openNestedMix);
   const selectEntry = useMixStore((state) => state.selectEntry);
   const loadPaletteFromMix = usePaletteStore((state) => state.loadPaletteFromMix);
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -135,10 +137,22 @@ export function QuickOpenModal() {
     if (entry.kind === "shp") {
       try {
         const shpInfo = await shpOpenFromMix(mixId, entry.id);
+        await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
         openShpTab(shpInfo, { mixId, entryId: entry.id });
         addLog("success", "QuickOpen", `SHP "${shpInfo.name}" aberto a partir de ${item.mixName}.`);
       } catch (error) {
         addLog("error", "QuickOpen", `Erro ao abrir SHP "${item.displayName}": ${String(error)}`);
+      }
+      return;
+    }
+
+    if (entry.kind === "ini") {
+      try {
+        const iniInfo = await iniOpenFromMix(mixId, entry.id);
+        openIniTab(iniInfo, { mixId, entryId: entry.id });
+        addLog("success", "QuickOpen", `INI "${iniInfo.name}" aberto a partir de ${item.mixName}.`);
+      } catch (error) {
+        addLog("error", "QuickOpen", `Erro ao abrir INI "${item.displayName}": ${String(error)}`);
       }
       return;
     }
@@ -211,7 +225,7 @@ export function QuickOpenModal() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Buscar .shp, .pal, .mix ou ID hex em todos os arquivos MIX abertos..."
+            placeholder="Buscar .shp, .ini, .pal, .mix ou ID hex em todos os arquivos MIX abertos..."
             className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none"
           />
           <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
@@ -271,7 +285,7 @@ export function QuickOpenModal() {
 
         {/* footer hints - section */}
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/70 px-3.5 py-1.5 text-[10px] text-zinc-500">
-          <span>↑↓ Navegar • Enter Abrir (.shp / .pal / .mix)</span>
+          <span>↑↓ Navegar • Enter Abrir (.shp / .ini / .pal / .mix)</span>
           <span>{filteredResults.length} resultado(s)</span>
         </div>
       </div>

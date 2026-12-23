@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import { palGet, palList, palLoadFile, palLoadFromMix } from "../services/tauri/commands";
+import {
+  palAutoSelect,
+  palGet,
+  palList,
+  palLoadFile,
+  palLoadFromMix,
+} from "../services/tauri/commands";
 import type { PaletteDto, PaletteSummaryDto, RemapPreset, RgbTuple } from "../types/ipc";
 import { useWorkbenchStore } from "./useWorkbenchStore";
 
@@ -18,12 +24,16 @@ interface PaletteState {
   activePaletteId: number | null;
   activePalette: PaletteDto | null;
   remapColor: RgbTuple | null;
+  autoPaletteEnabled: boolean;
   isLoading: boolean;
   loadDefaultPalettes: () => Promise<void>;
+  refreshPalettes: () => Promise<void>;
   selectPalette: (palId: number) => Promise<void>;
   loadPaletteFile: (path: string) => Promise<PaletteDto | null>;
   loadPaletteFromMix: (mixId: number, entryId: number) => Promise<PaletteDto | null>;
   setRemapColor: (rgb: RgbTuple | null) => void;
+  setAutoPaletteEnabled: (enabled: boolean) => void;
+  applyAutoPalette: (filename: string, width: number, height: number) => Promise<PaletteDto | null>;
 }
 
 /**
@@ -35,6 +45,7 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
   activePaletteId: null,
   activePalette: null,
   remapColor: null,
+  autoPaletteEnabled: true,
   isLoading: false,
 
   loadDefaultPalettes: async () => {
@@ -149,4 +160,72 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
   },
 
   setRemapColor: (rgb) => set({ remapColor: rgb }),
+
+  setAutoPaletteEnabled: (enabled) => set({ autoPaletteEnabled: enabled }),
+
+  refreshPalettes: async () => {
+    try {
+      const summaries = await palList();
+      const currentActiveId = get().activePaletteId;
+      const hasCurrentActive =
+        currentActiveId !== null &&
+        summaries.some((summary) => summary.palId === currentActiveId);
+
+      if (hasCurrentActive || summaries.length === 0) {
+        set({ palettes: summaries });
+        return;
+      }
+
+      const firstPalette = await palGet(summaries[0].palId);
+      set((state) => ({
+        palettes: summaries,
+        loadedPalettes: {
+          ...state.loadedPalettes,
+          [firstPalette.palId]: firstPalette,
+        },
+        activePaletteId: firstPalette.palId,
+        activePalette: firstPalette,
+      }));
+    } catch (error) {
+      useWorkbenchStore
+        .getState()
+        .addLog("error", "Paleta", `Erro ao atualizar lista de paletas: ${String(error)}`);
+    }
+  },
+
+  applyAutoPalette: async (filename, width, height) => {
+    if (!get().autoPaletteEnabled) return null;
+
+    try {
+      const recommendedPalette = await palAutoSelect(filename, width, height);
+      if (!recommendedPalette) return null;
+
+      const previousPaletteId = get().activePaletteId;
+      set((state) => ({
+        loadedPalettes: {
+          ...state.loadedPalettes,
+          [recommendedPalette.palId]: recommendedPalette,
+        },
+        activePaletteId: recommendedPalette.palId,
+        activePalette: recommendedPalette,
+      }));
+
+      if (previousPaletteId !== recommendedPalette.palId) {
+        useWorkbenchStore
+          .getState()
+          .addLog(
+            "info",
+            "Auto-PAL",
+            `Paleta "${recommendedPalette.name}" aplicada automaticamente para "${filename}".`,
+          );
+      }
+
+      return recommendedPalette;
+    } catch (error) {
+      useWorkbenchStore
+        .getState()
+        .addLog("warning", "Auto-PAL", `Falha na seleção automática de paleta: ${String(error)}`);
+      return null;
+    }
+  },
 }));

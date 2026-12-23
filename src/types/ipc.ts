@@ -112,11 +112,61 @@ export interface RemapPreset {
 export interface TabItem {
   id: string;
   title: string;
-  kind: "shp" | "welcome";
+  kind: "shp" | "ini" | "welcome";
   shpId?: number;
+  iniId?: number;
   mixId?: number;
   entryId?: number;
   dirty: boolean;
+}
+
+/** Detected local Tiberian Sun / Firestorm installation returned by `game_detect_installs`. */
+export interface DetectedGameInstallDto {
+  path: string;
+  label: string;
+  hasFirestorm: boolean;
+  mixCount: number;
+}
+
+/** Active game directory and VFS indexing status returned by `game_set_directory` and `game_get_status`. */
+export interface GameStatusDto {
+  gameDir: string | null;
+  indexedFilesCount: number;
+  palettes: PaletteSummaryDto[];
+  mixFiles: string[];
+}
+
+/** Single `[Section]` range metadata parsed from a Tiberian Sun INI document. */
+export interface IniSectionDto {
+  name: string;
+  /** 1-based line number where the `[Section]` header starts. */
+  startLine: number;
+  /** 1-based inclusive line number where the section ends. */
+  endLine: number;
+}
+
+/** Loaded INI document descriptor returned by `ini_open_file`, `ini_open_from_mix`, and `vfs_open_asset_as_ini`. */
+export interface IniInfoDto {
+  iniId: number;
+  name: string;
+  path: string | null;
+  content: string;
+  sections: IniSectionDto[];
+}
+
+/** Diagnostic severity level emitted by the cross-file INI validator. */
+export type IniDiagnosticSeverity = "error" | "warning" | "info";
+
+/** Cross-file INI validation diagnostic returned by `ini_validate`. */
+export interface IniDiagnosticDto {
+  file: string;
+  /** 1-based line number in the INI file. */
+  line: number;
+  section: string;
+  key: string;
+  severity: IniDiagnosticSeverity;
+  code: string;
+  message: string;
 }
 
 /** Activity Bar navigation section identifier. */

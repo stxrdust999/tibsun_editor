@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  FileCode2,
   FileImage,
   FilePlus2,
   FolderArchive,
@@ -10,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  iniOpenFile,
   openFileDialog,
   shpCreateNew,
   shpImportPng,
@@ -32,10 +34,12 @@ export function ActivityBar() {
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const openMixFile = useMixStore((state) => state.openMixFile);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
   const [newShpModalOpen, setNewShpModalOpen] = useState(false);
   const [newShpName, setNewShpName] = useState("novo_sprite.shp");
@@ -72,10 +76,30 @@ export function ActivityBar() {
       });
       if (typeof selected !== "string") return;
       const shpInfo = await shpOpenFile(selected);
+      await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
       openShpTab(shpInfo);
       addLog("success", "SHP", `Sprite "${shpInfo.name}" aberto (${shpInfo.frameCount} frames).`);
     } catch (error) {
       addLog("error", "SHP", `Erro ao abrir arquivo SHP: ${String(error)}`);
+    }
+  };
+
+  const handleOpenIni = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir arquivo INI",
+        filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
+      });
+      if (typeof selected !== "string") return;
+      const iniInfo = await iniOpenFile(selected);
+      openIniTab(iniInfo);
+      addLog(
+        "success",
+        "INI",
+        `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+      );
+    } catch (error) {
+      addLog("error", "INI", `Erro ao abrir arquivo INI: ${String(error)}`);
     }
   };
 
@@ -174,6 +198,16 @@ export function ActivityBar() {
             className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
           >
             <FileImage className="h-4 w-4" />
+          </button>
+
+          {/* open ini - action */}
+          <button
+            type="button"
+            onClick={handleOpenIni}
+            title="Abrir arquivo .ini"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+          >
+            <FileCode2 className="h-4 w-4" />
           </button>
 
           {/* new shp - action */}
