@@ -1,14 +1,8 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Parsers e writers dos formatos binários nativos de Command & Conquer: Tiberian Sun / Firestorm.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod error;
+pub mod mix;
+pub mod pal;
+pub mod shp;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use error::{FormatError, Result};
