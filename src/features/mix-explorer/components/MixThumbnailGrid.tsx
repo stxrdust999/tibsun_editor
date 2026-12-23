@@ -1,0 +1,264 @@
+import { Download, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { MixEntryDto, ShpThumbnailResult } from "../../../types/ipc";
+import { formatByteSize, formatEntryHexId, getEntryDisplayName } from "../utils/mixHelpers";
+import { fetchShpThumbnailCached, getCachedShpThumbnail } from "../utils/thumbnailCache";
+import { MixEntryIcon } from "./MixEntryIcon";
+
+interface MixThumbnailGridProps {
+  mixId: number;
+  entries: MixEntryDto[];
+  activePaletteId: number | null;
+  selectedEntryId: number | null;
+  onSelectEntry: (entry: MixEntryDto) => void;
+  onActivateEntry: (entry: MixEntryDto) => void;
+  onExtractEntry: (entry: MixEntryDto) => void;
+}
+
+interface ThumbnailCardProps {
+  mixId: number;
+  entry: MixEntryDto;
+  activePaletteId: number | null;
+  isSelected: boolean;
+  onSelectEntry: (entry: MixEntryDto) => void;
+  onActivateEntry: (entry: MixEntryDto) => void;
+  onExtractEntry: (entry: MixEntryDto) => void;
+}
+
+/**
+ * Renders a single entry card in the grid, lazily fetching and painting SHP thumbnails
+ * onto an integer-pixel `<canvas>` only when the card scrolls near the viewport.
+ */
+function MixThumbnailCard({
+  mixId,
+  entry,
+  activePaletteId,
+  isSelected,
+  onSelectEntry,
+  onActivateEntry,
+  onExtractEntry,
+}: ThumbnailCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isShp = entry.kind === "shp";
+
+  const [isVisible, setIsVisible] = useState(false);
+  const [thumbnail, setThumbnail] = useState<ShpThumbnailResult | null>(() =>
+    isShp && activePaletteId !== null
+      ? getCachedShpThumbnail(mixId, entry.id, activePaletteId)
+      : null,
+  );
+  const [isLoadingThumbnail, setIsLoadingThumbnail] = useState(false);
+  const [hasThumbnailError, setHasThumbnailError] = useState(false);
+
+  const displayName = getEntryDisplayName(entry);
+
+  /** Defers IPC thumbnail decoding until the card enters or approaches the visible scrollport. */
+  useEffect(() => {
+    if (!isShp) return;
+    const element = cardRef.current;
+    if (!element) return;
+
+    const observer = new IntersectionObserver(
+      (observerEntries) => {
+        if (observerEntries.some((item) => item.isIntersecting)) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "120px" },
+    );
+
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [isShp]);
+
+  /** Fetches the SHP thumbnail from cache or backend when visible and palette changes. */
+  useEffect(() => {
+    if (!isShp || !isVisible || activePaletteId === null) return;
+
+    const cachedThumbnail = getCachedShpThumbnail(mixId, entry.id, activePaletteId);
+    if (cachedThumbnail) {
+      setThumbnail(cachedThumbnail);
+      setHasThumbnailError(false);
+      setIsLoadingThumbnail(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsLoadingThumbnail(true);
+    setHasThumbnailError(false);
+
+    fetchShpThumbnailCached(mixId, entry.id, activePaletteId)
+      .then((result) => {
+        if (isCancelled) return;
+        setThumbnail(result);
+        setIsLoadingThumbnail(false);
+      })
+      .catch(() => {
+        if (isCancelled) return;
+        setThumbnail(null);
+        setHasThumbnailError(true);
+        setIsLoadingThumbnail(false);
+      });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [isShp, isVisible, mixId, entry.id, activePaletteId]);
+
+  /** Paints decoded RGBA bytes onto the card canvas without interpolation blur. */
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !thumbnail) return;
+    if (thumbnail.width === 0 || thumbnail.height === 0) return;
+
+    const expectedByteLength = thumbnail.width * thumbnail.height * 4;
+    if (thumbnail.rgba.byteLength < expectedByteLength) return;
+
+    canvas.width = thumbnail.width;
+    canvas.height = thumbnail.height;
+
+    const context = canvas.getContext("2d");
+    if (!context) return;
+
+    context.imageSmoothingEnabled = false;
+    const pixelCopy = new Uint8ClampedArray(expectedByteLength);
+    pixelCopy.set(thumbnail.rgba.subarray(0, expectedByteLength));
+    context.putImageData(new ImageData(pixelCopy, thumbnail.width, thumbnail.height), 0, 0);
+  }, [thumbnail]);
+
+  const hasValidBitmap =
+    thumbnail !== null &&
+    thumbnail.width > 0 &&
+    thumbnail.height > 0 &&
+    thumbnail.rgba.byteLength >= thumbnail.width * thumbnail.height * 4;
+
+  return (
+    <div
+      ref={cardRef}
+      role="option"
+      aria-selected={isSelected}
+      onClick={() => onSelectEntry(entry)}
+      onDoubleClick={() => onActivateEntry(entry)}
+      title={`${displayName} (ID: ${formatEntryHexId(entry.idHex)} · ${formatByteSize(entry.size)})`}
+      className={`group relative flex cursor-pointer flex-col overflow-hidden rounded border transition-colors select-none ${
+        isSelected
+          ? "border-amber-500/80 bg-amber-500/10"
+          : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700 hover:bg-zinc-800/70"
+      }`}
+    >
+      {/* quick extract - action */}
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          onExtractEntry(entry);
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+        title="Extrair arquivo"
+        aria-label={`Extrair ${displayName}`}
+        className="absolute top-1 right-1 z-10 rounded bg-zinc-950/85 p-1 text-zinc-300 opacity-0 transition-opacity hover:bg-zinc-800 hover:text-amber-300 group-hover:opacity-100 focus:opacity-100"
+      >
+        <Download className="h-3 w-3" />
+      </button>
+
+      {/* thumbnail viewport - section */}
+      <div
+        className="flex h-20 w-full items-center justify-center overflow-hidden border-b border-zinc-800/80 p-1.5"
+        style={{
+          backgroundImage:
+            "linear-gradient(45deg, #18181b 25%, transparent 25%), linear-gradient(-45deg, #18181b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #18181b 75%), linear-gradient(-45deg, transparent 75%, #18181b 75%)",
+          backgroundSize: "10px 10px",
+          backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
+          backgroundColor: "#0f0f12",
+        }}
+      >
+        {isShp && activePaletteId !== null ? (
+          hasValidBitmap ? (
+            <canvas
+              ref={canvasRef}
+              className="max-h-full max-w-full object-contain"
+              style={{ imageRendering: "pixelated" }}
+            />
+          ) : isLoadingThumbnail ? (
+            <Loader2 className="h-4 w-4 animate-spin text-zinc-500" />
+          ) : (
+            <div className="flex flex-col items-center gap-1 text-[10px] text-zinc-500">
+              <MixEntryIcon kind={entry.kind} className="h-5 w-5" />
+              {hasThumbnailError && <span>Sem prévia</span>}
+            </div>
+          )
+        ) : (
+          <div className="flex flex-col items-center gap-1 text-[10px] text-zinc-500">
+            <MixEntryIcon kind={entry.kind} className="h-5 w-5" />
+            {isShp && activePaletteId === null && <span>Sem paleta</span>}
+          </div>
+        )}
+      </div>
+
+      {/* card metadata - section */}
+      <div className="flex flex-col gap-0.5 px-2 py-1.5">
+        <span
+          className={`truncate text-[11px] leading-tight ${
+            entry.name === null
+              ? "font-mono text-zinc-400"
+              : isSelected
+                ? "font-semibold text-amber-100"
+                : "font-medium text-zinc-200"
+          }`}
+        >
+          {displayName}
+        </span>
+        <div className="flex items-center justify-between text-[10px] text-zinc-500">
+          <span className="uppercase">{entry.kind}</span>
+          <span className="font-mono">{formatByteSize(entry.size)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Responsive thumbnail grid for MIX archive entries with lazy SHP sprite decoding.
+ */
+export function MixThumbnailGrid({
+  mixId,
+  entries,
+  activePaletteId,
+  selectedEntryId,
+  onSelectEntry,
+  onActivateEntry,
+  onExtractEntry,
+}: MixThumbnailGridProps) {
+  if (entries.length === 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-zinc-500">
+        Nenhuma entrada encontrada para os filtros atuais.
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="flex-1 overflow-y-auto p-2"
+      role="listbox"
+      aria-label="Grade de thumbnails do arquivo MIX"
+    >
+      <div className="grid grid-cols-2 gap-2">
+        {entries.map((entry) => (
+          <MixThumbnailCard
+            key={`${mixId}-${entry.id}`}
+            mixId={mixId}
+            entry={entry}
+            activePaletteId={activePaletteId}
+            isSelected={selectedEntryId === entry.id}
+            onSelectEntry={onSelectEntry}
+            onActivateEntry={onActivateEntry}
+            onExtractEntry={onExtractEntry}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
