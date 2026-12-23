@@ -1,14 +1,45 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+//! Ponto de entrada da biblioteca Tauri v2 do TibSun Editor.
 
+pub mod commands;
+pub mod state;
+
+use std::sync::Mutex;
+
+use crate::commands::{mix, pal, shp};
+use crate::state::AppState;
+
+/// Inicializa e executa a aplicação desktop Tauri v2 com plugins, estado global e comandos IPC.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Mutex::new(AppState::new()))
+        .invoke_handler(tauri::generate_handler![
+            mix::mix_open,
+            mix::mix_open_nested,
+            mix::mix_close,
+            mix::mix_extract_entry,
+            mix::mix_extract_all,
+            mix::mix_pack,
+            mix::mix_read_entry_bytes,
+            pal::pal_list,
+            pal::pal_get,
+            pal::pal_load_file,
+            pal::pal_load_from_mix,
+            shp::shp_open_file,
+            shp::shp_open_from_mix,
+            shp::shp_create_new,
+            shp::shp_close,
+            shp::shp_render_frame,
+            shp::shp_get_frame_indices,
+            shp::shp_update_frame_indices,
+            shp::shp_frame_op,
+            shp::shp_save,
+            shp::shp_import_png,
+            shp::shp_export_png,
+            shp::shp_mix_thumbnail,
+        ])
         .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .expect("erro ao executar aplicação Tauri");
 }
