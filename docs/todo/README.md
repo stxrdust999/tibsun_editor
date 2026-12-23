@@ -1,0 +1,13 @@
+# Backlog Técnico (`docs/todo/`)
+
+Esta pasta reúne especificações de backlog para funcionalidades planejadas para fases futuras do **Tiberian Sun Editor (`tibsun_editor`)** que estão deliberadamente fora do escopo inicial, mas já possuem requisitos técnicos e referências mapeadas para evitar retrabalho arquitetural.
+
+## Convenções
+
+- Arquivos numerados sequencialmente no formato `NN-tema.md` (ex.: `01-audio-support.md`);
+- Cada item descreve motivação, formatos/especificações técnicas envolvidas, referências a código legado (como XCC Utilities), impacto nos crates do workspace (`ts-formats`, `ts-mod-engine`, `ts-cli`, `src-tauri` e frontend) e critérios de aceitação;
+- Quando um item sair do backlog e exigir decisão estrutural relevante, um ADR correspondente deve ser criado em [`docs/adr/`](../adr/README.md).
+
+## Itens do Backlog
+
+- [01 — Suporte de Áudio de Tiberian Sun / Firestorm (`.aud`, `.bag`/`.idx`, `.wav`)](01-audio-support.md) — `planejado`
