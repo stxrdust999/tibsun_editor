@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use ts_formats::mix::{MixArchive, MixEntry};
 use ts_formats::pal::{Palette, Rgb, TS_REMAP_START};
 use ts_formats::shp::ShpFile;
+use ts_mod_engine::vfs::GameVfs;
 
 /// Origem de um arquivo MIX carregado em memória (arquivo em disco ou MIX aninhado em buffer).
 pub enum MixSource {
@@ -94,12 +95,24 @@ pub struct LoadedPalette {
     pub palette: Palette,
 }
 
+/// Documento INI mantido aberto na sessão do editor.
+pub struct LoadedIni {
+    pub id: u64,
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub content: String,
+    pub dirty: bool,
+}
+
 /// Estado compartilhado entre todos os comandos IPC do backend Tauri.
 pub struct AppState {
     next_id: u64,
     pub mix_archives: HashMap<u64, LoadedMix>,
     pub shp_documents: HashMap<u64, LoadedShp>,
     pub palettes: HashMap<u64, LoadedPalette>,
+    pub ini_documents: HashMap<u64, LoadedIni>,
+    pub game_vfs: Option<GameVfs>,
+    pub game_dir: Option<PathBuf>,
 }
 
 impl Default for AppState {
@@ -116,6 +129,9 @@ impl AppState {
             mix_archives: HashMap::new(),
             shp_documents: HashMap::new(),
             palettes: HashMap::new(),
+            ini_documents: HashMap::new(),
+            game_vfs: None,
+            game_dir: None,
         };
 
         let default_palette_id = state.allocate_id();

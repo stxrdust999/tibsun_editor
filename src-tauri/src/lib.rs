@@ -5,7 +5,7 @@ pub mod state;
 
 use std::sync::Mutex;
 
-use crate::commands::{mix, pal, shp};
+use crate::commands::{game, ini, mix, pal, shp};
 use crate::state::AppState;
 
 /// Inicializa e executa a aplicação desktop Tauri v2 com plugins, estado global e comandos IPC.
@@ -39,6 +39,18 @@ pub fn run() {
             shp::shp_import_png,
             shp::shp_export_png,
             shp::shp_mix_thumbnail,
+            game::game_detect_installs,
+            game::game_set_directory,
+            game::game_get_status,
+            game::pal_auto_select,
+            game::vfs_open_asset_as_shp,
+            game::vfs_open_asset_as_ini,
+            ini::ini_open_file,
+            ini::ini_open_from_mix,
+            ini::ini_update_content,
+            ini::ini_save,
+            ini::ini_close,
+            ini::ini_validate,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar aplicação Tauri");

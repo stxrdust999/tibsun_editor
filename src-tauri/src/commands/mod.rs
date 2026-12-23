@@ -1,5 +1,7 @@
-//! Comandos IPC Tauri v2 para manipulação de arquivos MIX, PAL e SHP.
+//! Comandos IPC Tauri v2 para manipulação de arquivos MIX, PAL, SHP, INI e contexto do jogo.
 
+pub mod game;
+pub mod ini;
 pub mod mix;
 pub mod pal;
 pub mod shp;

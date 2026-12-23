@@ -97,7 +97,7 @@ fn parse_dither_mode(value: &str) -> Result<DitherMode, String> {
 }
 
 /// Constrói o `ShpInfoDto` a partir de um `LoadedShp`.
-fn loaded_shp_to_dto(loaded: &LoadedShp) -> ShpInfoDto {
+pub(crate) fn loaded_shp_to_dto(loaded: &LoadedShp) -> ShpInfoDto {
     let frames = loaded
         .shp
         .frames

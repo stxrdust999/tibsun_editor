@@ -29,7 +29,7 @@ pub struct PaletteDto {
 }
 
 /// Converte uma `LoadedPalette` em `PaletteDto` com 256 tuplas `[r, g, b]`.
-fn loaded_palette_to_dto(loaded: &LoadedPalette) -> PaletteDto {
+pub(crate) fn loaded_palette_to_dto(loaded: &LoadedPalette) -> PaletteDto {
     let colors = loaded
         .palette
         .colors
