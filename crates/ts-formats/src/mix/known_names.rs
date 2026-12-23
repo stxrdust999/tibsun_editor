@@ -71,11 +71,20 @@ const ESSENTIAL_TS_NAMES: &[&str] = &[
     "se2kmix.inf",
 ];
 
+/// Dicionário completo de nomes conhecidos de Tiberian Sun / Firestorm extraído do XCC.
+const EMBEDDED_TS_KNOWN_NAMES: &str = include_str!("../../data/ts_known_names.txt");
+
 static KNOWN_NAMES_INDEX: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
 
 fn known_names_map() -> &'static HashMap<u32, &'static str> {
     KNOWN_NAMES_INDEX.get_or_init(|| {
-        let mut map = HashMap::with_capacity(ESSENTIAL_TS_NAMES.len());
+        let mut map = HashMap::with_capacity(5300);
+        for line in EMBEDDED_TS_KNOWN_NAMES.lines() {
+            let trimmed = line.trim();
+            if !trimmed.is_empty() {
+                map.insert(compute_ts_mix_id(trimmed), trimmed);
+            }
+        }
         for &name in ESSENTIAL_TS_NAMES {
             map.insert(compute_ts_mix_id(name), name);
         }
@@ -118,6 +127,18 @@ mod tests {
 
         let lmd_id = compute_ts_mix_id("local mix database.dat");
         assert_eq!(lookup_known_name(lmd_id), Some("local mix database.dat"));
+    }
+
+    #[test]
+    fn resolves_embedded_xcc_ts_names() {
+        for expected in ["samicon.shp", "sapcicon.shp", "smchicon.shp", "slav.shp"] {
+            let id = compute_ts_mix_id(expected);
+            assert_eq!(
+                lookup_known_name(id),
+                Some(expected),
+                "esperado resolver '{expected}' via dicionário embutido"
+            );
+        }
     }
 
     #[test]
