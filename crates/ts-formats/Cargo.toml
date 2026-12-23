@@ -1,0 +1,9 @@
+[package]
+name = "ts-formats"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+byteorder.workspace = true
+serde.workspace = true
+thiserror.workspace = true

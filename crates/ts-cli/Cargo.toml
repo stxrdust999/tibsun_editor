@@ -1,0 +1,10 @@
+[package]
+name = "ts-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+ts-formats = { path = "../ts-formats" }
+ts-mod-engine = { path = "../ts-mod-engine" }
