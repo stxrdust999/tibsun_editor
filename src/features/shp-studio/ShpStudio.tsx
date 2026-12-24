@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { openFileDialog } from '../../services/tauri/commands';
 import { usePaletteStore } from '../../stores/usePaletteStore';
+import { useWorkbenchStore } from '../../stores/useWorkbenchStore';
 import type { RgbTuple, ShpCompressionMode } from '../../types/ipc';
 import { ContextualInspector } from './components/ContextualInspector';
 import { FrameTimeline } from './components/FrameTimeline';
 import { PixelCanvas } from './components/PixelCanvas';
+import { ShpFamilyAlertModal } from './components/ShpFamilyAlertModal';
 import { StudioToolbar } from './components/StudioToolbar';
 import { useShpDocument } from './hooks/useShpDocument';
 import { buildEffectivePaletteRgba } from './utils/pixelTools';
 import type { DrawingTool, PreviewBackground } from './utils/pixelTools';
+import { findUnmodifiedShpFamilySiblings } from './utils/shpFamilyGuard';
 
 /** Props for the main SHP Studio editor view. */
 export interface ShpStudioProps {
@@ -21,6 +24,9 @@ const FALLBACK_PALETTE_COLORS: readonly RgbTuple[] = Array.from({ length: 256 },
   index,
   index,
 ]);
+
+/** Stable empty fallback when `modifiedShpNames` is not yet populated in workbench state. */
+const EMPTY_MODIFIED_SHP_NAMES: readonly string[] = [];
 
 /**
  * Full-featured SHP Studio combining the central pixel-art editor, bottom frame timeline,
@@ -55,6 +61,14 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   const loadDefaultPalettes = usePaletteStore((state) => state.loadDefaultPalettes);
   const loadPaletteFile = usePaletteStore((state) => state.loadPaletteFile);
 
+  const activeTab = useWorkbenchStore((state) =>
+    state.tabs.find((tab) => tab.kind === 'shp' && tab.shpId === shpId),
+  );
+  const modifiedShpNames = useWorkbenchStore((state) => {
+    const candidate = (state as { modifiedShpNames?: readonly string[] }).modifiedShpNames;
+    return candidate ?? EMPTY_MODIFIED_SHP_NAMES;
+  });
+
   const [activeTool, setActiveTool] = useState<DrawingTool>('pencil');
   const [primaryColorIndex, setPrimaryColorIndex] = useState(16);
   const [secondaryColorIndex, setSecondaryColorIndex] = useState(0);
@@ -71,6 +85,36 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   /** Holds live in-progress stroke pixels so Live Preview updates on every `pointermove`. */
   const [livePreviewPixels, setLivePreviewPixels] = useState<Uint8Array | null>(null);
   const [liveRevision, setLiveRevision] = useState(0);
+  const [pendingSaveSiblings, setPendingSaveSiblings] = useState<string[] | null>(null);
+
+  /** Clears any pending family guard alert when switching between SHP tabs. */
+  useEffect(() => {
+    setPendingSaveSiblings(null);
+  }, [shpId]);
+
+  /** Guards saving when only a single sprite of a Tiberian Sun animation family was edited. */
+  const handleRequestSave = useCallback(async (): Promise<void> => {
+    if (!shpInfo || isSaving) return;
+
+    const unmodifiedSiblings = await findUnmodifiedShpFamilySiblings({
+      name: shpInfo.name,
+      path: shpInfo.path,
+      mixId: activeTab?.mixId,
+      modifiedShpNames: [...modifiedShpNames],
+    });
+
+    if (unmodifiedSiblings.length > 0) {
+      setPendingSaveSiblings(unmodifiedSiblings);
+      return;
+    }
+
+    await saveDocument(compression);
+  }, [activeTab?.mixId, compression, isSaving, modifiedShpNames, saveDocument, shpInfo]);
+
+  const handleConfirmFamilySave = useCallback((): void => {
+    setPendingSaveSiblings(null);
+    void saveDocument(compression);
+  }, [compression, saveDocument]);
 
   /** Ensures a default palette is loaded if SHP Studio mounts before palette bootstrap finishes. */
   useEffect(() => {
@@ -130,7 +174,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void saveDocument(compression);
+        void handleRequestSave();
         return;
       }
 
@@ -152,7 +196,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFrameIndex, compression, redo, saveDocument, setActiveFrameIndex, shpInfo, undo]);
+  }, [activeFrameIndex, handleRequestSave, redo, setActiveFrameIndex, shpInfo, undo]);
 
   const handleLivePixelsChange = useCallback((liveBuffer: Uint8Array): void => {
     setLivePreviewPixels(liveBuffer);
@@ -224,7 +268,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
           onUndo={undo}
           onRedo={redo}
           onCompressionChange={setCompression}
-          onSave={() => void saveDocument(compression)}
+          onSave={() => void handleRequestSave()}
           onImportPng={() => void importPngFrames()}
           onExportPng={() => void exportPngFrames()}
           onZoomIn={handleZoomIn}
@@ -314,6 +358,16 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
         onLoadPaletteFile={() => void handleLoadPaletteFromDisk()}
         onApplyCameoPixels={handleApplyCameoPixels}
         onRequestFrameLoad={(frameIndex) => void ensureFrameLoaded(frameIndex)}
+      />
+
+      {/* shp animation family alert - modal */}
+      <ShpFamilyAlertModal
+        isOpen={pendingSaveSiblings !== null}
+        actionVerb="Salvar"
+        currentFileName={shpInfo.name}
+        unmodifiedSiblings={pendingSaveSiblings ?? []}
+        onCancel={() => setPendingSaveSiblings(null)}
+        onConfirm={handleConfirmFamilySave}
       />
     </div>
   );
