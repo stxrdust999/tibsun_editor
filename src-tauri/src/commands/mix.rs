@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Response;
-use ts_formats::mix::{MixArchive, MixBuilder, MixEntry};
+use ts_formats::mix::{LMD_FILENAME, MixArchive, MixBuilder, MixEntry, compute_ts_mix_id};
 
 use crate::commands::{file_name_from_path, lock_state};
 use crate::state::{AppState, LoadedMix, MixSource};
@@ -413,9 +413,212 @@ pub fn mix_read_entry_bytes(
     Ok(Response::new(bytes))
 }
 
+/// Constrói o caminho temporário sibling (`<mix>.tmp_write`) no mesmo diretório do arquivo MIX.
+fn build_temp_mix_path(mix_path: &Path) -> PathBuf {
+    let mut os_path = mix_path.as_os_str().to_os_string();
+    os_path.push(".tmp_write");
+    PathBuf::from(os_path)
+}
+
+/// Insere ou substitui arquivos do disco dentro de um MIX aberto em disco de forma atômica.
+fn insert_files_into_loaded_mix(
+    app_state: &mut AppState,
+    mix_id: u64,
+    file_paths: &[String],
+) -> Result<MixInfoDto, String> {
+    let (mix_path, mix_name, has_checksum) = {
+        let loaded = app_state
+            .mix_archives
+            .get(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let path = loaded.path.clone().ok_or_else(|| {
+            "não é possível inserir arquivos diretamente em um MIX aninhado em memória; extraia-o para o disco antes de editar"
+                .to_string()
+        })?;
+        (path, loaded.name.clone(), loaded.archive.has_checksum())
+    };
+
+    if file_paths.is_empty() {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        return Ok(loaded_mix_to_dto(loaded));
+    }
+
+    // Lê e valida todos os arquivos de entrada antes de modificar o MIX em disco ou no estado.
+    let mut incoming_files: Vec<(String, Vec<u8>)> = Vec::with_capacity(file_paths.len());
+    for raw_path in file_paths {
+        let source_path = PathBuf::from(raw_path);
+        if !source_path.is_file() {
+            return Err(format!(
+                "o caminho '{raw_path}' não é um arquivo regular válido"
+            ));
+        }
+        let filename = source_path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or_else(|| format!("nome de arquivo inválido em '{raw_path}'"))?
+            .to_string();
+        let bytes = fs::read(&source_path)
+            .map_err(|error| format!("falha ao ler arquivo '{raw_path}': {error}"))?;
+        incoming_files.push((filename, bytes));
+    }
+
+    let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+    let mut builder = MixBuilder::new()
+        .with_lmd(true)
+        .with_checksum(has_checksum);
+
+    {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let existing_entries: Vec<(u32, Option<String>)> = loaded
+            .archive
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone()))
+            .collect();
+
+        for (entry_id, entry_name) in existing_entries {
+            let is_lmd = entry_id == lmd_id
+                || entry_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd {
+                continue;
+            }
+
+            let bytes = loaded
+                .archive
+                .read_entry_by_id(entry_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{entry_id:08X}: {error}"))?;
+            if let Some(name) = entry_name {
+                builder.add_file(name, bytes);
+            } else {
+                builder.add_file_by_id(entry_id, bytes);
+            }
+        }
+    }
+
+    for (filename, bytes) in incoming_files {
+        builder.add_file(filename, bytes);
+    }
+
+    let temp_path = build_temp_mix_path(&mix_path);
+    {
+        let mut temp_file = File::create(&temp_path).map_err(|error| {
+            format!(
+                "falha ao criar arquivo temporário '{}': {error}",
+                temp_path.display()
+            )
+        })?;
+        if let Err(error) = builder.write_to(&mut temp_file) {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao gravar arquivo MIX temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+        let _ = temp_file.sync_all();
+    }
+
+    // No Windows, o handle aberto em MixSource::File impede substituir o arquivo; libera antes do rename.
+    let removed_loaded = app_state.mix_archives.remove(&mix_id);
+    drop(removed_loaded);
+
+    let replace_result = fs::rename(&temp_path, &mix_path).or_else(|_| {
+        if mix_path.exists() {
+            fs::remove_file(&mix_path)?;
+        }
+        fs::rename(&temp_path, &mix_path)
+    });
+
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        if let Ok(original_file) = File::open(&mix_path) {
+            if let Ok(original_archive) = MixArchive::open(original_file) {
+                app_state.mix_archives.insert(
+                    mix_id,
+                    LoadedMix {
+                        id: mix_id,
+                        name: mix_name,
+                        path: Some(mix_path.clone()),
+                        archive: MixSource::File(original_archive),
+                    },
+                );
+            }
+        }
+        return Err(format!(
+            "falha ao substituir arquivo MIX '{}': {error}",
+            mix_path.display()
+        ));
+    }
+
+    let reopened_file = File::open(&mix_path).map_err(|error| {
+        format!(
+            "falha ao reabrir arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+    let reopened_archive = MixArchive::open(reopened_file).map_err(|error| {
+        format!(
+            "falha ao decodificar arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+
+    let mut updated_loaded = LoadedMix {
+        id: mix_id,
+        name: mix_name,
+        path: Some(mix_path),
+        archive: MixSource::File(reopened_archive),
+    };
+    let dto = loaded_mix_to_dto(&mut updated_loaded);
+    app_state.mix_archives.insert(mix_id, updated_loaded);
+    Ok(dto)
+}
+
+/// Insere ou substitui arquivos do disco dentro de um `.mix` aberto, regravando-o de forma atômica.
+#[tauri::command]
+pub fn mix_insert_files(
+    mix_id: u64,
+    file_paths: Vec<String>,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    insert_files_into_loaded_mix(&mut app_state, mix_id, &file_paths)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sniff_entry_kind;
+    use std::fs::{self, File};
+    use std::io::Cursor;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use ts_formats::mix::{LMD_FILENAME, MixArchive, MixBuilder};
+
+    use crate::state::{AppState, LoadedMix, MixSource};
+
+    use super::{build_temp_mix_path, insert_files_into_loaded_mix, sniff_entry_kind};
+
+    /// Cria um diretório temporário isolado para testes de round-trip em disco.
+    fn create_temp_test_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("relógio do sistema")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "tibsun_editor_mix_{label}_{}_{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("criação de diretório temporário");
+        dir
+    }
 
     #[test]
     fn sniffs_vxl_pal_shp_tmp_ini_and_other() {
@@ -444,5 +647,132 @@ mod tests {
         assert_eq!(sniff_entry_kind(ini_bytes, ini_bytes.len() as u32), "ini");
 
         assert_eq!(sniff_entry_kind(&[0xFF, 0x00, 0xAB, 0xCD], 4), "other");
+    }
+
+    #[test]
+    fn mix_insert_files_round_trip_preserves_entries_overwrites_by_name_and_keeps_sorting() {
+        let root = create_temp_test_dir("insert_round_trip");
+        let mix_path = root.join("expand99.mix");
+        let unnamed_id: u32 = 0x1234_5678;
+
+        // Cria um MIX inicial com entrada nomeada, entrada sobrescrita e entrada sem nome + SHA-1.
+        let mut initial_builder = MixBuilder::new().with_lmd(true).with_checksum(true);
+        initial_builder
+            .add_file("rules.ini", b"[General]\nVersion=old\n".to_vec())
+            .add_file("custom_keep.ini", b"[Keep]\nValue=42\n".to_vec())
+            .add_file_by_id(unnamed_id, b"UNNAMED_RAW_PAYLOAD".to_vec());
+        let mut initial_file = File::create(&mix_path).expect("criação do MIX inicial");
+        initial_builder
+            .write_to(&mut initial_file)
+            .expect("gravação do MIX inicial");
+        drop(initial_file);
+
+        // Registra o MIX no AppState mantendo o handle aberto (cenário real do Windows).
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        let open_file = File::open(&mix_path).expect("abertura do MIX inicial");
+        let archive = MixArchive::open(open_file).expect("decodificação do MIX inicial");
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "expand99.mix".to_string(),
+                path: Some(mix_path.clone()),
+                archive: MixSource::File(archive),
+            },
+        );
+
+        // Prepara arquivos no disco: sobrescreve rules.ini e adiciona unit_new.shp.
+        let updated_rules_path = root.join("rules.ini");
+        let new_shp_path = root.join("unit_new.shp");
+        fs::write(&updated_rules_path, b"[General]\nVersion=new\n").expect("gravação rules.ini");
+        fs::write(&new_shp_path, b"SYNTHETIC_SHP_DATA").expect("gravação unit_new.shp");
+
+        let dto = insert_files_into_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[
+                updated_rules_path.to_string_lossy().into_owned(),
+                new_shp_path.to_string_lossy().into_owned(),
+            ],
+        )
+        .expect("mix_insert_files deve atualizar o MIX com sucesso");
+
+        assert_eq!(dto.mix_id, mix_id);
+        assert!(dto.has_checksum);
+        assert!(!build_temp_mix_path(&mix_path).exists());
+        // 3 entradas nomeadas + 1 sem nome + local mix database.dat = 5 entradas.
+        assert_eq!(dto.entries.len(), 5);
+
+        // Reabre do disco e verifica integridade, LMD, SHA-1 e ordenação i32 crescente.
+        let mut verified =
+            MixArchive::open(File::open(&mix_path).expect("reabertura do MIX em disco"))
+                .expect("decodificação do MIX atualizado");
+        assert!(verified.has_checksum());
+        assert!(
+            verified
+                .verify_checksum()
+                .expect("verificação SHA-1 após regravação")
+        );
+
+        let ids_i32: Vec<i32> = verified
+            .entries()
+            .iter()
+            .map(|entry| entry.id as i32)
+            .collect();
+        let mut sorted_ids = ids_i32.clone();
+        sorted_ids.sort();
+        assert_eq!(ids_i32, sorted_ids);
+
+        assert!(verified.find_entry_by_name(LMD_FILENAME).is_some());
+        assert_eq!(
+            verified
+                .read_entry_by_name("rules.ini")
+                .expect("rules.ini atualizado"),
+            b"[General]\nVersion=new\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("custom_keep.ini")
+                .expect("custom_keep.ini preservado"),
+            b"[Keep]\nValue=42\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("unit_new.shp")
+                .expect("unit_new.shp inserido"),
+            b"SYNTHETIC_SHP_DATA"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_id(unnamed_id)
+                .expect("entrada sem nome preservada"),
+            b"UNNAMED_RAW_PAYLOAD"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_insert_files_rejects_nested_in_memory_mix() {
+        let mut builder = MixBuilder::new().with_lmd(true);
+        builder.add_file("rules.ini", b"[General]\n".to_vec());
+        let bytes = builder.to_bytes().expect("serialização MIX em memória");
+        let archive = MixArchive::open(Cursor::new(bytes)).expect("abertura MIX em memória");
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "conquer.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(archive),
+            },
+        );
+
+        let result = insert_files_into_loaded_mix(&mut app_state, mix_id, &[]);
+        assert!(result.is_err());
     }
 }

@@ -5,7 +5,7 @@ pub mod state;
 
 use std::sync::Mutex;
 
-use crate::commands::{game, ini, mix, pal, shp, tmp, vxl};
+use crate::commands::{fs_browse, game, ini, mix, pal, shp, tmp, vxl};
 use crate::state::AppState;
 
 /// Inicializa e executa a aplicação desktop Tauri v2 com plugins, estado global e comandos IPC.
@@ -23,6 +23,8 @@ pub fn run() {
             mix::mix_extract_all,
             mix::mix_pack,
             mix::mix_read_entry_bytes,
+            mix::mix_insert_files,
+            fs_browse::fs_list_directory,
             pal::pal_list,
             pal::pal_get,
             pal::pal_load_file,
