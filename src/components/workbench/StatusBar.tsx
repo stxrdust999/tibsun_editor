@@ -6,9 +6,10 @@ import {
   FolderCog,
   FolderOpen,
   Loader2,
+  Lock,
   Palette,
   RefreshCw,
-  Search,
+  ShieldCheck,
   Sparkles,
   Terminal,
   X,
@@ -40,11 +41,11 @@ function formatCompactGamePath(path: string): string {
 /**
  * Compact IDE status bar pinned to the bottom of the workbench.
  * Exposes diagnostics counters, Tiberian Sun game directory configuration popover,
- * Auto-Palette toggle, active palette switching, faction remap selection, and Quick Open.
+ * active MIX security flags (`ENC`/`SHA1`), Auto-Palette toggle, active palette switching,
+ * and faction remap selection.
  */
 export function StatusBar() {
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
-  const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const diagnostics = useDiagnosticsStore((state) => state.diagnostics);
@@ -58,6 +59,12 @@ export function StatusBar() {
   const setGameDirectory = useGameStore((state) => state.setGameDirectory);
 
   const rootMixCount = useMixStore((state) => state.rootMixIds.length);
+  const navigationStack = useMixStore((state) => state.navigationStack);
+  const archives = useMixStore((state) => state.archives);
+
+  const activeMixId =
+    navigationStack.length > 0 ? navigationStack[navigationStack.length - 1].mixId : null;
+  const activeArchive = activeMixId !== null ? archives[activeMixId] : null;
 
   const palettes = usePaletteStore((state) => state.palettes);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
@@ -300,6 +307,30 @@ export function StatusBar() {
           )}
         </div>
 
+        {/* active mix flags - section */}
+        {activeArchive && (activeArchive.isEncrypted || activeArchive.hasChecksum) && (
+          <div className="flex items-center gap-1">
+            {activeArchive.isEncrypted && (
+              <span
+                title={`MIX "${activeArchive.name}": cabeçalho criptografado com Blowfish`}
+                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
+              >
+                <Lock className="h-2.5 w-2.5" />
+                ENC
+              </span>
+            )}
+            {activeArchive.hasChecksum && (
+              <span
+                title={`MIX "${activeArchive.name}": checksum SHA-1 presente`}
+                className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
+              >
+                <ShieldCheck className="h-2.5 w-2.5" />
+                SHA1
+              </span>
+            )}
+          </div>
+        )}
+
         {/* mix count - section */}
         <span className="hidden items-center gap-1 text-zinc-500 md:flex">
           <FolderArchive className="h-3 w-3" />
@@ -372,16 +403,6 @@ export function StatusBar() {
             ))}
           </select>
         </label>
-
-        {/* quick open trigger - action */}
-        <button
-          type="button"
-          onClick={() => setQuickOpenVisible(true)}
-          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-        >
-          <Search className="h-3 w-3" />
-          <span>Ctrl+P</span>
-        </button>
       </div>
     </footer>
   );

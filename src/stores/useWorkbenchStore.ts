@@ -15,6 +15,7 @@ import type {
 import { useDiagnosticsStore } from "./useDiagnosticsStore";
 
 const WELCOME_TAB_ID = "welcome";
+const DUAL_EXPLORER_TAB_ID = "dual-explorer";
 const MAX_LOG_ENTRIES = 200;
 
 interface WorkbenchState {
@@ -33,7 +34,10 @@ interface WorkbenchState {
   vxlDocuments: Record<number, VxlInfoDto>;
   /** Cached TMP isometric terrain documents indexed by `tmpId` for the TMP Viewer. */
   tmpDocuments: Record<number, TmpInfoDto>;
+  /** Filenames of SHP documents marked dirty during the current editing session. */
+  modifiedShpNames: string[];
   logs: WorkbenchLogEntry[];
+  openDualExplorerTab: () => void;
   openShpTab: (
     shpInfo: ShpInfoDto,
     source?: { mixId?: number; entryId?: number },
@@ -98,6 +102,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   iniDocuments: {},
   vxlDocuments: {},
   tmpDocuments: {},
+  modifiedShpNames: [],
   logs: [
     {
       id: "boot-0",
@@ -107,6 +112,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       message: "TibSun Editor inicializado. Use Ctrl+P para busca rápida ou abra um arquivo .mix/.shp.",
     },
   ],
+
+  openDualExplorerTab: () => {
+    const existingTab = get().tabs.find((tab) => tab.id === DUAL_EXPLORER_TAB_ID);
+    if (existingTab) {
+      set({ activeTabId: DUAL_EXPLORER_TAB_ID });
+      return;
+    }
+
+    const dualExplorerTab: TabItem = {
+      id: DUAL_EXPLORER_TAB_ID,
+      title: "Dual Explorer",
+      kind: "dual-explorer",
+      dirty: false,
+    };
+
+    set((state) => ({
+      tabs: [...state.tabs, dualExplorerTab],
+      activeTabId: DUAL_EXPLORER_TAB_ID,
+    }));
+  },
 
   openShpTab: (shpInfo, source) => {
     const tabId = `shp-${shpInfo.shpId}`;
@@ -436,9 +461,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setActiveTab: (tabId) => set({ activeTabId: tabId }),
 
   setTabDirty: (shpId, dirty) => {
-    set((state) => ({
-      tabs: state.tabs.map((tab) => (tab.shpId === shpId ? { ...tab, dirty } : tab)),
-    }));
+    set((state) => {
+      const shpDocument = state.shpDocuments[shpId];
+      let nextModifiedShpNames = state.modifiedShpNames;
+
+      if (dirty && shpDocument?.name) {
+        const lowerName = shpDocument.name.toLowerCase();
+        const alreadyTracked = state.modifiedShpNames.some(
+          (trackedName) => trackedName.toLowerCase() === lowerName,
+        );
+        if (!alreadyTracked) nextModifiedShpNames = [...state.modifiedShpNames, shpDocument.name];
+      }
+
+      return {
+        tabs: state.tabs.map((tab) => (tab.shpId === shpId ? { ...tab, dirty } : tab)),
+        modifiedShpNames: nextModifiedShpNames,
+      };
+    });
   },
 
   setIniTabDirty: (iniId, dirty) => {

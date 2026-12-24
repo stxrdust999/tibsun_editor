@@ -1,0 +1,118 @@
+import { Fragment } from "react";
+import { ArrowLeft, FolderOpen } from "lucide-react";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { useGameStore } from "../../stores/useGameStore";
+import { useMixStore } from "../../stores/useMixStore";
+import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
+
+/** Checks whether a file path resides inside the configured Tiberian Sun game directory. */
+function isPathInsideDirectory(
+  filePath: string | null | undefined,
+  directoryPath: string | null,
+): boolean {
+  if (!filePath || !directoryPath) return false;
+  const normalizedFile = filePath.replace(/\//g, "\\").toLowerCase();
+  const normalizedDirectory = directoryPath.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  return normalizedFile.startsWith(`${normalizedDirectory}\\`);
+}
+
+/**
+ * Slim (`h-5`) breadcrumb strip pinned directly beneath the TabBar.
+ * Shows clickable nested MIX navigation when an archive is active, or the active workbench tab trail.
+ */
+export function WorkbenchBreadcrumbBar() {
+  const navigationStack = useMixStore((state) => state.navigationStack);
+  const archives = useMixStore((state) => state.archives);
+  const navigateToStackIndex = useMixStore((state) => state.navigateToStackIndex);
+
+  const gameDir = useGameStore((state) => state.gameDir);
+
+  const tabs = useWorkbenchStore((state) => state.tabs);
+  const activeTabId = useWorkbenchStore((state) => state.activeTabId);
+
+  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const hasActiveMix = navigationStack.length > 0;
+  const isNestedMix = navigationStack.length > 1;
+  const parentSegment = isNestedMix ? navigationStack[navigationStack.length - 2] : null;
+  const rootArchive = hasActiveMix ? archives[navigationStack[0].mixId] : undefined;
+  const isInsideGameDir = isPathInsideDirectory(rootArchive?.path, gameDir);
+
+  return (
+    <div className="flex h-5 shrink-0 items-center gap-1.5 border-b border-zinc-800/80 bg-zinc-950/90 px-2.5 select-none">
+      {/* nested mix back action - action */}
+      {isNestedMix && parentSegment && (
+        <button
+          type="button"
+          onClick={() => navigateToStackIndex(navigationStack.length - 2)}
+          title={`Voltar para ${parentSegment.name}`}
+          aria-label={`Voltar para ${parentSegment.name}`}
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+        >
+          <ArrowLeft className="h-3 w-3" />
+        </button>
+      )}
+
+      {/* breadcrumb trail - section */}
+      <Breadcrumb className="flex-1">
+        <BreadcrumbList className="h-4 flex-nowrap gap-1 text-[10px]">
+          {hasActiveMix ? (
+            <>
+              {isInsideGameDir && (
+                <>
+                  <BreadcrumbItem>
+                    <span className="inline-flex items-center gap-1 truncate text-zinc-500">
+                      <FolderOpen className="h-2.5 w-2.5 shrink-0 text-emerald-400/80" />
+                      Pasta do Jogo
+                    </span>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                </>
+              )}
+
+              {navigationStack.map((segment, stackIndex) => {
+                const isCurrent = stackIndex === navigationStack.length - 1;
+                return (
+                  <Fragment key={`${segment.mixId}-${stackIndex}`}>
+                    {stackIndex > 0 && <BreadcrumbSeparator />}
+                    <BreadcrumbItem>
+                      {isCurrent ? (
+                        <BreadcrumbPage className="text-amber-300">{segment.name}</BreadcrumbPage>
+                      ) : (
+                        <BreadcrumbLink
+                          href="#"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            navigateToStackIndex(stackIndex);
+                          }}
+                        >
+                          {segment.name}
+                        </BreadcrumbLink>
+                      )}
+                    </BreadcrumbItem>
+                  </Fragment>
+                );
+              })}
+            </>
+          ) : (
+            <>
+              <BreadcrumbItem>
+                <span className="text-zinc-500">Workbench</span>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <BreadcrumbPage>{activeTab?.title ?? "Início"}</BreadcrumbPage>
+              </BreadcrumbItem>
+            </>
+          )}
+        </BreadcrumbList>
+      </Breadcrumb>
+    </div>
+  );
+}

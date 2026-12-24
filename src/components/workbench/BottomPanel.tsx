@@ -114,7 +114,7 @@ export function BottomPanel() {
   return (
     <section
       aria-label="Painel de Logs e Problemas"
-      className="flex h-48 shrink-0 flex-col border-t border-zinc-800/90 bg-zinc-950"
+      className="flex h-full flex-col border-t border-zinc-800/90 bg-zinc-950"
     >
       {/* header - section */}
       <div className="flex h-8 shrink-0 items-center justify-between border-b border-zinc-800/80 px-3 select-none">

@@ -1,5 +1,11 @@
 import { useEffect, useRef } from "react";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import { IniEditor } from "../../features/ini-editor/IniEditor";
+import { DualExplorerView } from "../../features/mix-explorer/components/DualExplorerView";
 import { MixExplorer } from "../../features/mix-explorer/MixExplorer";
 import { ShpStudio } from "../../features/shp-studio/ShpStudio";
 import { TmpViewer } from "../../features/tmp-viewer/TmpViewer";
@@ -13,6 +19,7 @@ import { QuickOpenModal } from "./QuickOpenModal";
 import { StatusBar } from "./StatusBar";
 import { TabBar } from "./TabBar";
 import { WelcomeView } from "./WelcomeView";
+import { WorkbenchBreadcrumbBar } from "./WorkbenchBreadcrumbBar";
 
 /**
  * Root 4-zone IDE workbench shell composing the Activity Bar, resizable MIX Explorer sidebar,
@@ -24,6 +31,7 @@ export function WorkbenchLayout() {
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
   const sidebarVisible = useWorkbenchStore((state) => state.sidebarVisible);
   const sidebarWidth = useWorkbenchStore((state) => state.sidebarWidth);
+  const bottomPanelOpen = useWorkbenchStore((state) => state.bottomPanelOpen);
   const setSidebarWidth = useWorkbenchStore((state) => state.setSidebarWidth);
   const toggleSidebar = useWorkbenchStore((state) => state.toggleSidebar);
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
@@ -104,6 +112,20 @@ export function WorkbenchLayout() {
     document.body.style.cursor = "col-resize";
   };
 
+  /** Renders the currently active studio, Dual Explorer, or Welcome viewport. */
+  const renderActiveViewport = () => {
+    if (activeTab && activeTab.kind === "dual-explorer") return <DualExplorerView />;
+    if (activeTab && activeTab.kind === "shp" && activeTab.shpId !== undefined)
+      return <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />;
+    if (activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined)
+      return <IniEditor key={`ini-${activeTab.iniId}`} iniId={activeTab.iniId} />;
+    if (activeTab && activeTab.kind === "vxl" && activeTab.vxlId !== undefined)
+      return <VxlStudio key={`vxl-${activeTab.vxlId}`} vxlId={activeTab.vxlId} />;
+    if (activeTab && activeTab.kind === "tmp" && activeTab.tmpId !== undefined)
+      return <TmpViewer key={`tmp-${activeTab.tmpId}`} tmpId={activeTab.tmpId} />;
+    return <WelcomeView />;
+  };
+
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       {/* main horizontal body - section */}
@@ -137,23 +159,25 @@ export function WorkbenchLayout() {
           {/* tab bar - component */}
           <TabBar />
 
-          {/* active studio viewport - section */}
-          <main className="min-h-0 flex-1 overflow-hidden">
-            {activeTab && activeTab.kind === "shp" && activeTab.shpId !== undefined ? (
-              <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />
-            ) : activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined ? (
-              <IniEditor key={`ini-${activeTab.iniId}`} iniId={activeTab.iniId} />
-            ) : activeTab && activeTab.kind === "vxl" && activeTab.vxlId !== undefined ? (
-              <VxlStudio key={`vxl-${activeTab.vxlId}`} vxlId={activeTab.vxlId} />
-            ) : activeTab && activeTab.kind === "tmp" && activeTab.tmpId !== undefined ? (
-              <TmpViewer key={`tmp-${activeTab.tmpId}`} tmpId={activeTab.tmpId} />
-            ) : (
-              <WelcomeView />
-            )}
-          </main>
+          {/* slim breadcrumb bar - component */}
+          <WorkbenchBreadcrumbBar />
 
-          {/* collapsible bottom diagnostics panel - component */}
-          <BottomPanel />
+          {/* active studio viewport & resizable bottom panel - section */}
+          {bottomPanelOpen ? (
+            <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+              <ResizablePanel defaultSize="72%" minSize="30%">
+                <main className="h-full w-full overflow-hidden">{renderActiveViewport()}</main>
+              </ResizablePanel>
+
+              <ResizableHandle withHandle />
+
+              <ResizablePanel defaultSize="28%" minSize="12%" maxSize="70%">
+                <BottomPanel />
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          ) : (
+            <main className="min-h-0 flex-1 overflow-hidden">{renderActiveViewport()}</main>
+          )}
         </div>
       </div>
 
