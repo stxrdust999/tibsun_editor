@@ -1,9 +1,9 @@
 //! Estado global em memória do backend Tauri (arquivos MIX, documentos SHP e paletas carregadas).
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::Cursor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ts_formats::mix::{MixArchive, MixEntry};
 use ts_formats::pal::{Palette, Rgb, TS_REMAP_START};
@@ -144,8 +144,16 @@ impl Default for AppState {
 }
 
 impl AppState {
-    /// Inicializa o estado com uma paleta padrão sintética compatível com Tiberian Sun (ID 1).
+    /// Inicializa o estado carregando automaticamente as paletas `.pal` embutidas em `assets/palettes`
+    /// ou aplicando a paleta padrão sintética (ID 1) como fallback caso nenhuma `.pal` seja encontrada.
     pub fn new() -> Self {
+        let bundled_dir = find_bundled_palettes_dir();
+        Self::new_with_palettes_dir(bundled_dir.as_deref())
+    }
+
+    /// Inicializa o estado carregando paletas `.pal` de `palettes_dir` quando fornecido e válido,
+    /// recorrendo à paleta sintética padrão caso nenhuma paleta real seja carregada.
+    pub(crate) fn new_with_palettes_dir(palettes_dir: Option<&Path>) -> Self {
         let mut state = Self {
             next_id: 1,
             mix_archives: HashMap::new(),
@@ -158,15 +166,33 @@ impl AppState {
             game_dir: None,
         };
 
-        let default_palette_id = state.allocate_id();
-        state.palettes.insert(
-            default_palette_id,
-            LoadedPalette {
-                id: default_palette_id,
-                name: "Default TS (Sintética)".to_string(),
-                palette: build_default_ts_palette(),
-            },
-        );
+        let loaded_palettes = palettes_dir
+            .map(load_palettes_from_dir)
+            .unwrap_or_default();
+
+        if loaded_palettes.is_empty() {
+            let default_palette_id = state.allocate_id();
+            state.palettes.insert(
+                default_palette_id,
+                LoadedPalette {
+                    id: default_palette_id,
+                    name: "Default TS (Sintética)".to_string(),
+                    palette: build_default_ts_palette(),
+                },
+            );
+        } else {
+            for (name, palette) in loaded_palettes {
+                let palette_id = state.allocate_id();
+                state.palettes.insert(
+                    palette_id,
+                    LoadedPalette {
+                        id: palette_id,
+                        name,
+                        palette,
+                    },
+                );
+            }
+        }
 
         state
     }
@@ -177,6 +203,74 @@ impl AppState {
         self.next_id += 1;
         allocated
     }
+}
+
+/// Localiza a pasta de paletas `.pal` embutidas no repositório ou no bundle do executável.
+fn find_bundled_palettes_dir() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd.join("assets").join("palettes"));
+        if let Some(parent) = cwd.parent() {
+            candidates.push(parent.join("assets").join("palettes"));
+        }
+    }
+
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("assets").join("palettes"));
+            candidates.push(exe_dir.join("resources").join("palettes"));
+        }
+    }
+
+    candidates.into_iter().find(|candidate| candidate.is_dir())
+}
+
+/// Carrega todas as paletas `.pal` válidas de um diretório, ordenando `unittem.pal` primeiro
+/// (case-insensitive) seguido das demais em ordem alfabética.
+fn load_palettes_from_dir(dir: &Path) -> Vec<(String, Palette)> {
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+
+    let mut loaded: Vec<(String, Palette)> = Vec::new();
+    for entry_result in read_dir {
+        let Ok(dir_entry) = entry_result else {
+            continue;
+        };
+        let path = dir_entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_pal = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pal"));
+        if !is_pal {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if let Ok(palette) = Palette::from_file(&path) {
+            loaded.push((name.to_string(), palette));
+        }
+    }
+
+    loaded.sort_by(|left, right| {
+        let left_is_unittem = left.0.eq_ignore_ascii_case("unittem.pal");
+        let right_is_unittem = right.0.eq_ignore_ascii_case("unittem.pal");
+        right_is_unittem
+            .cmp(&left_is_unittem)
+            .then_with(|| {
+                left.0
+                    .to_ascii_lowercase()
+                    .cmp(&right.0.to_ascii_lowercase())
+            })
+            .then_with(|| left.0.cmp(&right.0))
+    });
+
+    loaded
 }
 
 /// Constrói uma paleta sintética utilizável no boot antes de o usuário carregar um `.pal` do jogo.
@@ -234,4 +328,97 @@ pub fn build_default_ts_palette() -> Palette {
     }
 
     Palette { colors }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{AppState, find_bundled_palettes_dir};
+
+    /// Cria um diretório temporário isolado para testar carregamento e fallback de paletas.
+    fn create_temp_test_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("relógio do sistema")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "tibsun_editor_state_{label}_{}_{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("criação de diretório temporário");
+        dir
+    }
+
+    #[test]
+    fn loads_bundled_palettes_with_unittem_first_when_present() {
+        let Some(bundled_dir) = find_bundled_palettes_dir() else {
+            return;
+        };
+
+        let state = AppState::new_with_palettes_dir(Some(&bundled_dir));
+        assert!(
+            !state.palettes.is_empty(),
+            "esperava paletas carregadas de '{}'",
+            bundled_dir.display()
+        );
+
+        let mut ordered: Vec<(u64, &str)> = state
+            .palettes
+            .values()
+            .map(|loaded| (loaded.id, loaded.name.as_str()))
+            .collect();
+        ordered.sort_by_key(|(id, _)| *id);
+
+        assert!(
+            ordered[0].1.eq_ignore_ascii_case("unittem.pal"),
+            "primeira paleta deve ser unittem.pal, encontrado '{}'",
+            ordered[0].1
+        );
+        assert!(
+            ordered
+                .iter()
+                .all(|(_, name)| *name != "Default TS (Sintética)"),
+            "paleta sintética não deve ser inserida quando .pal reais existem"
+        );
+
+        let remaining_names: Vec<String> = ordered[1..]
+            .iter()
+            .map(|(_, name)| name.to_ascii_lowercase())
+            .collect();
+        let mut sorted_remaining = remaining_names.clone();
+        sorted_remaining.sort();
+        assert_eq!(remaining_names, sorted_remaining);
+    }
+
+    #[test]
+    fn falls_back_to_synthetic_palette_when_dir_is_empty_or_missing() {
+        let empty_dir = create_temp_test_dir("empty_palettes");
+        let missing_dir = empty_dir.join("nao_existe");
+
+        let from_empty = AppState::new_with_palettes_dir(Some(&empty_dir));
+        assert_eq!(from_empty.palettes.len(), 1);
+        assert_eq!(
+            from_empty.palettes.get(&1).map(|p| p.name.as_str()),
+            Some("Default TS (Sintética)")
+        );
+
+        let from_missing = AppState::new_with_palettes_dir(Some(&missing_dir));
+        assert_eq!(from_missing.palettes.len(), 1);
+        assert_eq!(
+            from_missing.palettes.get(&1).map(|p| p.name.as_str()),
+            Some("Default TS (Sintética)")
+        );
+
+        let from_none = AppState::new_with_palettes_dir(None);
+        assert_eq!(from_none.palettes.len(), 1);
+        assert_eq!(
+            from_none.palettes.get(&1).map(|p| p.name.as_str()),
+            Some("Default TS (Sintética)")
+        );
+
+        let _ = fs::remove_dir_all(&empty_dir);
+    }
 }

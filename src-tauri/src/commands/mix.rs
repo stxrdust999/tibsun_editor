@@ -1,5 +1,6 @@
 //! Comandos IPC Tauri para abertura, navegação, extração e empacotamento de arquivos MIX.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -582,6 +583,219 @@ fn insert_files_into_loaded_mix(
     Ok(dto)
 }
 
+/// Extrai um subconjunto de entradas de um MIX aberto para `dest_dir` e retorna a contagem extraída.
+fn extract_entries_from_loaded_mix(
+    app_state: &mut AppState,
+    mix_id: u64,
+    entry_ids: &[u32],
+    dest_dir: &str,
+) -> Result<usize, String> {
+    let output_root = PathBuf::from(dest_dir);
+    fs::create_dir_all(&output_root)
+        .map_err(|error| format!("falha ao criar diretório de saída '{dest_dir}': {error}"))?;
+
+    let loaded = app_state
+        .mix_archives
+        .get_mut(&mix_id)
+        .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+
+    let entry_targets: Vec<(u32, String)> = entry_ids
+        .iter()
+        .map(|&entry_id| {
+            let safe_name = loaded
+                .archive
+                .find_entry_by_id(entry_id)
+                .and_then(|entry| entry.name.as_deref())
+                .and_then(|name| Path::new(name).file_name())
+                .and_then(|value| value.to_str())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| format!("{entry_id:08X}.bin"));
+            (entry_id, safe_name)
+        })
+        .collect();
+
+    let mut extracted_count = 0usize;
+    for (entry_id, filename) in entry_targets {
+        let bytes = loaded
+            .archive
+            .read_entry_by_id(entry_id)
+            .map_err(|error| format!("falha ao ler entrada 0x{entry_id:08X}: {error}"))?;
+        let target_path = output_root.join(&filename);
+        fs::write(&target_path, bytes).map_err(|error| {
+            format!(
+                "falha ao gravar '{}': {error}",
+                target_path.display()
+            )
+        })?;
+        extracted_count += 1;
+    }
+
+    Ok(extracted_count)
+}
+
+/// Extrai um lote de entradas selecionadas de um MIX aberto para `dest_dir` e retorna a contagem extraída.
+#[tauri::command]
+pub fn mix_extract_entries(
+    mix_id: u64,
+    entry_ids: Vec<u32>,
+    dest_dir: String,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<usize, String> {
+    let mut app_state = lock_state(&state)?;
+    extract_entries_from_loaded_mix(&mut app_state, mix_id, &entry_ids, &dest_dir)
+}
+
+/// Remove em lote entradas de um MIX aberto em disco, regravando-o de forma atômica.
+fn delete_entries_from_loaded_mix(
+    app_state: &mut AppState,
+    mix_id: u64,
+    entry_ids: &[u32],
+) -> Result<MixInfoDto, String> {
+    let (mix_path, mix_name, has_checksum) = {
+        let loaded = app_state
+            .mix_archives
+            .get(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let path = loaded.path.clone().ok_or_else(|| {
+            "não é possível excluir entradas diretamente de um MIX aninhado em memória; extraia-o para o disco antes de editar"
+                .to_string()
+        })?;
+        (path, loaded.name.clone(), loaded.archive.has_checksum())
+    };
+
+    if entry_ids.is_empty() {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        return Ok(loaded_mix_to_dto(loaded));
+    }
+
+    let delete_set: HashSet<u32> = entry_ids.iter().copied().collect();
+    let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+    let mut builder = MixBuilder::new()
+        .with_lmd(true)
+        .with_checksum(has_checksum);
+
+    {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let existing_entries: Vec<(u32, Option<String>)> = loaded
+            .archive
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone()))
+            .collect();
+
+        for (entry_id, entry_name) in existing_entries {
+            let is_lmd = entry_id == lmd_id
+                || entry_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd || delete_set.contains(&entry_id) {
+                continue;
+            }
+
+            let bytes = loaded
+                .archive
+                .read_entry_by_id(entry_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{entry_id:08X}: {error}"))?;
+            if let Some(name) = entry_name {
+                builder.add_file(name, bytes);
+            } else {
+                builder.add_file_by_id(entry_id, bytes);
+            }
+        }
+    }
+
+    let temp_path = build_temp_mix_path(&mix_path);
+    {
+        let mut temp_file = File::create(&temp_path).map_err(|error| {
+            format!(
+                "falha ao criar arquivo temporário '{}': {error}",
+                temp_path.display()
+            )
+        })?;
+        if let Err(error) = builder.write_to(&mut temp_file) {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao gravar arquivo MIX temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+        let _ = temp_file.sync_all();
+    }
+
+    // No Windows, o handle aberto em MixSource::File impede substituir o arquivo; libera antes do rename.
+    let removed_loaded = app_state.mix_archives.remove(&mix_id);
+    drop(removed_loaded);
+
+    let replace_result = fs::rename(&temp_path, &mix_path).or_else(|_| {
+        if mix_path.exists() {
+            fs::remove_file(&mix_path)?;
+        }
+        fs::rename(&temp_path, &mix_path)
+    });
+
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        if let Ok(original_file) = File::open(&mix_path) {
+            if let Ok(original_archive) = MixArchive::open(original_file) {
+                app_state.mix_archives.insert(
+                    mix_id,
+                    LoadedMix {
+                        id: mix_id,
+                        name: mix_name,
+                        path: Some(mix_path.clone()),
+                        archive: MixSource::File(original_archive),
+                    },
+                );
+            }
+        }
+        return Err(format!(
+            "falha ao substituir arquivo MIX '{}': {error}",
+            mix_path.display()
+        ));
+    }
+
+    let reopened_file = File::open(&mix_path).map_err(|error| {
+        format!(
+            "falha ao reabrir arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+    let reopened_archive = MixArchive::open(reopened_file).map_err(|error| {
+        format!(
+            "falha ao decodificar arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+
+    let mut updated_loaded = LoadedMix {
+        id: mix_id,
+        name: mix_name,
+        path: Some(mix_path),
+        archive: MixSource::File(reopened_archive),
+    };
+    let dto = loaded_mix_to_dto(&mut updated_loaded);
+    app_state.mix_archives.insert(mix_id, updated_loaded);
+    Ok(dto)
+}
+
+/// Remove em lote entradas de um `.mix` aberto em disco, regravando-o de forma atômica.
+#[tauri::command]
+pub fn mix_delete_entries(
+    mix_id: u64,
+    entry_ids: Vec<u32>,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    delete_entries_from_loaded_mix(&mut app_state, mix_id, &entry_ids)
+}
+
 /// Insere ou substitui arquivos do disco dentro de um `.mix` aberto, regravando-o de forma atômica.
 #[tauri::command]
 pub fn mix_insert_files(
@@ -600,11 +814,14 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use ts_formats::mix::{LMD_FILENAME, MixArchive, MixBuilder};
+    use ts_formats::mix::{LMD_FILENAME, MixArchive, MixBuilder, compute_ts_mix_id};
 
     use crate::state::{AppState, LoadedMix, MixSource};
 
-    use super::{build_temp_mix_path, insert_files_into_loaded_mix, sniff_entry_kind};
+    use super::{
+        build_temp_mix_path, delete_entries_from_loaded_mix, extract_entries_from_loaded_mix,
+        insert_files_into_loaded_mix, sniff_entry_kind,
+    };
 
     /// Cria um diretório temporário isolado para testes de round-trip em disco.
     fn create_temp_test_dir(label: &str) -> PathBuf {
@@ -774,5 +991,168 @@ mod tests {
 
         let result = insert_files_into_loaded_mix(&mut app_state, mix_id, &[]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn mix_delete_entries_round_trip_removes_selected_and_preserves_remaining() {
+        let root = create_temp_test_dir("delete_round_trip");
+        let mix_path = root.join("expand98.mix");
+        let unnamed_keep_id: u32 = 0x1111_2222;
+        let unnamed_delete_id: u32 = 0x3333_4444;
+
+        let mut builder = MixBuilder::new().with_lmd(true).with_checksum(true);
+        builder
+            .add_file("rules.ini", b"[General]\nKeep=1\n".to_vec())
+            .add_file("remove_me.ini", b"[Remove]\nFlag=1\n".to_vec())
+            .add_file_by_id(unnamed_keep_id, b"KEEP_RAW".to_vec())
+            .add_file_by_id(unnamed_delete_id, b"DELETE_RAW".to_vec());
+        let mut initial_file = File::create(&mix_path).expect("criação do MIX inicial");
+        builder
+            .write_to(&mut initial_file)
+            .expect("gravação do MIX inicial");
+        drop(initial_file);
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        let archive = MixArchive::open(File::open(&mix_path).expect("abertura do MIX inicial"))
+            .expect("decodificação do MIX inicial");
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "expand98.mix".to_string(),
+                path: Some(mix_path.clone()),
+                archive: MixSource::File(archive),
+            },
+        );
+
+        let remove_named_id = compute_ts_mix_id("remove_me.ini");
+        let dto = delete_entries_from_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[remove_named_id, unnamed_delete_id],
+        )
+        .expect("mix_delete_entries deve remover as entradas com sucesso");
+
+        assert_eq!(dto.mix_id, mix_id);
+        assert!(dto.has_checksum);
+        assert!(!build_temp_mix_path(&mix_path).exists());
+        // 1 nomeada + 1 sem nome + local mix database.dat = 3 entradas.
+        assert_eq!(dto.entries.len(), 3);
+
+        let mut verified =
+            MixArchive::open(File::open(&mix_path).expect("reabertura do MIX em disco"))
+                .expect("decodificação do MIX atualizado");
+        assert!(verified.has_checksum());
+        assert!(verified.verify_checksum().expect("verificação SHA-1"));
+
+        let ids_i32: Vec<i32> = verified
+            .entries()
+            .iter()
+            .map(|entry| entry.id as i32)
+            .collect();
+        let mut sorted_ids = ids_i32.clone();
+        sorted_ids.sort();
+        assert_eq!(ids_i32, sorted_ids);
+
+        assert!(verified.find_entry_by_name(LMD_FILENAME).is_some());
+        assert!(verified.find_entry_by_id(remove_named_id).is_none());
+        assert!(verified.find_entry_by_id(unnamed_delete_id).is_none());
+        assert_eq!(
+            verified
+                .read_entry_by_name("rules.ini")
+                .expect("rules.ini preservado"),
+            b"[General]\nKeep=1\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_id(unnamed_keep_id)
+                .expect("entrada sem nome preservada"),
+            b"KEEP_RAW"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_delete_entries_rejects_nested_in_memory_mix() {
+        let mut builder = MixBuilder::new().with_lmd(true);
+        builder.add_file("rules.ini", b"[General]\n".to_vec());
+        let bytes = builder.to_bytes().expect("serialização MIX em memória");
+        let archive = MixArchive::open(Cursor::new(bytes)).expect("abertura MIX em memória");
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "conquer.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(archive),
+            },
+        );
+
+        let result = delete_entries_from_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[compute_ts_mix_id("rules.ini")],
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn mix_extract_entries_extracts_only_selected_named_and_unnamed_entries() {
+        let root = create_temp_test_dir("extract_batch");
+        let mix_path = root.join("batch.mix");
+        let out_dir = root.join("extracted");
+        let unnamed_id: u32 = 0x55AA_1234;
+
+        let mut builder = MixBuilder::new().with_lmd(true);
+        builder
+            .add_file("rules.ini", b"[General]\nExtracted=yes\n".to_vec())
+            .add_file("ignored.ini", b"[Ignored]\n".to_vec())
+            .add_file_by_id(unnamed_id, b"BINARY_PAYLOAD".to_vec());
+        let mut initial_file = File::create(&mix_path).expect("criação do MIX");
+        builder
+            .write_to(&mut initial_file)
+            .expect("gravação do MIX");
+        drop(initial_file);
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        let archive = MixArchive::open(File::open(&mix_path).expect("abertura do MIX"))
+            .expect("decodificação do MIX");
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "batch.mix".to_string(),
+                path: Some(mix_path),
+                archive: MixSource::File(archive),
+            },
+        );
+
+        let rules_id = compute_ts_mix_id("rules.ini");
+        let count = extract_entries_from_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[rules_id, unnamed_id],
+            &out_dir.to_string_lossy(),
+        )
+        .expect("extração em lote deve funcionar");
+
+        assert_eq!(count, 2);
+        assert_eq!(
+            fs::read(out_dir.join("rules.ini")).expect("leitura rules.ini"),
+            b"[General]\nExtracted=yes\n"
+        );
+        assert_eq!(
+            fs::read(out_dir.join(format!("{unnamed_id:08X}.bin"))).expect("leitura entrada sem nome"),
+            b"BINARY_PAYLOAD"
+        );
+        assert!(!out_dir.join("ignored.ini").exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

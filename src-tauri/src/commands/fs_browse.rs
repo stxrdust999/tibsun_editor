@@ -123,13 +123,47 @@ pub fn fs_list_directory(path: String) -> Result<DirectoryListingDto, String> {
     })
 }
 
+/// Remove em lote arquivos regulares do sistema de arquivos local, rejeitando diretórios ou caminhos inválidos.
+#[tauri::command]
+pub fn fs_delete_files(paths: Vec<String>) -> Result<usize, String> {
+    let mut validated_paths: Vec<PathBuf> = Vec::with_capacity(paths.len());
+
+    // Valida todos os caminhos antes de iniciar a remoção para evitar exclusão parcial.
+    for raw_path in &paths {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return Err("caminho de arquivo não informado".to_string());
+        }
+        let target = PathBuf::from(trimmed);
+        if !target.exists() {
+            return Err(format!("arquivo '{trimmed}' não encontrado"));
+        }
+        if !target.is_file() {
+            return Err(format!(
+                "o caminho '{trimmed}' não é um arquivo regular e não pode ser excluído"
+            ));
+        }
+        validated_paths.push(target);
+    }
+
+    let mut deleted_count = 0usize;
+    for target in validated_paths {
+        fs::remove_file(&target).map_err(|error| {
+            format!("falha ao excluir arquivo '{}': {error}", target.display())
+        })?;
+        deleted_count += 1;
+    }
+
+    Ok(deleted_count)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::fs_list_directory;
+    use super::{fs_delete_files, fs_list_directory};
 
     /// Cria um diretório temporário isolado para o teste unitário.
     fn create_temp_test_dir(label: &str) -> PathBuf {
@@ -215,6 +249,54 @@ mod tests {
             fs_list_directory(root.join("nao_existe").to_string_lossy().into_owned()).is_err()
         );
         assert!(fs_list_directory("   ".to_string()).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deletes_batch_of_regular_files_and_returns_count() {
+        let root = create_temp_test_dir("delete_batch");
+        let file_a = root.join("unit_a.shp");
+        let file_b = root.join("unit_b.pal");
+        let file_keep = root.join("keep.ini");
+        fs::write(&file_a, b"a").expect("arquivo a");
+        fs::write(&file_b, b"b").expect("arquivo b");
+        fs::write(&file_keep, b"keep").expect("arquivo keep");
+
+        let deleted = fs_delete_files(vec![
+            file_a.to_string_lossy().into_owned(),
+            file_b.to_string_lossy().into_owned(),
+        ])
+        .expect("exclusão em lote de arquivos regulares deve funcionar");
+
+        assert_eq!(deleted, 2);
+        assert!(!file_a.exists());
+        assert!(!file_b.exists());
+        assert!(file_keep.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_files_rejects_directories_and_missing_paths_without_partial_delete() {
+        let root = create_temp_test_dir("delete_errors");
+        let regular_file = root.join("rules.ini");
+        let sub_dir = root.join("SubPasta");
+        fs::write(&regular_file, b"[General]\n").expect("arquivo regular");
+        fs::create_dir(&sub_dir).expect("subdiretório");
+
+        let dir_result = fs_delete_files(vec![
+            regular_file.to_string_lossy().into_owned(),
+            sub_dir.to_string_lossy().into_owned(),
+        ]);
+        assert!(dir_result.is_err());
+        assert!(regular_file.exists());
+        assert!(sub_dir.exists());
+
+        let missing_result = fs_delete_files(vec![
+            root.join("nao_existe.shp").to_string_lossy().into_owned(),
+        ]);
+        assert!(missing_result.is_err());
 
         let _ = fs::remove_dir_all(&root);
     }
