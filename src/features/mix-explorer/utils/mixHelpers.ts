@@ -3,6 +3,18 @@ import type { MixEntryDto, MixEntryKind } from "../../../types/ipc";
 /** Filter chip categories supported by the MIX Explorer toolbar. */
 export type MixFilterKind = "all" | "shp" | "pal" | "ini" | "mix" | "vxl-hva" | "tmp";
 
+/** Sortable column keys for Explorer file and entry lists. */
+export type ExplorerSortField = "name" | "size" | "kind";
+
+/** Sort order direction for Explorer file and entry lists. */
+export type ExplorerSortDirection = "asc" | "desc";
+
+/** Active sort column and direction for an Explorer pane. */
+export interface ExplorerSortState {
+  field: ExplorerSortField;
+  direction: ExplorerSortDirection;
+}
+
 /** Definition of a quick-filter chip displayed below the search input. */
 export interface MixFilterChip {
   id: MixFilterKind;
@@ -46,13 +58,49 @@ export function getSuggestedExtractFilename(entry: MixEntryDto): string {
   return `${cleanHex}.bin`;
 }
 
-/** Checks whether a MIX entry matches the selected type chip and lowercase search query. */
+/** Toggles a filter chip in a multi-select list; clicking `"all"` resets to an empty array. */
+export function toggleFilterSelection(
+  current: readonly MixFilterKind[],
+  clicked: MixFilterKind,
+): MixFilterKind[] {
+  if (clicked === "all") return [];
+
+  const specificFilters = current.filter((filterKind) => filterKind !== "all");
+  if (specificFilters.includes(clicked))
+    return specificFilters.filter((filterKind) => filterKind !== clicked);
+
+  return [...specificFilters, clicked];
+}
+
+/** Reports whether a quick-filter chip is active (empty array means `"all"` is active). */
+export function isFilterChipActive(
+  activeFilters: readonly MixFilterKind[],
+  chipId: MixFilterKind,
+): boolean {
+  if (chipId === "all") return activeFilters.length === 0;
+  return activeFilters.includes(chipId);
+}
+
+/** Evaluates whether an entry kind satisfies the active category filter chips. */
+export function matchesKindFilters(
+  entryKind: MixEntryKind,
+  activeFilters: readonly MixFilterKind[],
+): boolean {
+  if (activeFilters.length === 0 || activeFilters.includes("all")) return true;
+  return activeFilters.some((filterKind) =>
+    filterKind === "vxl-hva" ? entryKind === "vxl" || entryKind === "hva" : entryKind === filterKind,
+  );
+}
+
+/** Checks whether a MIX entry matches the selected type chip(s) and lowercase search query. */
 export function matchesEntryFilter(
   entry: MixEntryDto,
-  filterKind: MixFilterKind,
+  filterKinds: MixFilterKind | readonly MixFilterKind[],
   normalizedQuery: string,
 ): boolean {
-  if (!matchesKindFilter(entry.kind, filterKind)) return false;
+  const activeFilters: readonly MixFilterKind[] =
+    typeof filterKinds === "string" ? [filterKinds] : filterKinds;
+  if (!matchesKindFilters(entry.kind, activeFilters)) return false;
   if (normalizedQuery.length === 0) return true;
 
   const entryName = entry.name?.toLowerCase() ?? "";
@@ -64,11 +112,4 @@ export function matchesEntryFilter(
     cleanHex.includes(normalizedQuery) ||
     prefixedHex.includes(normalizedQuery)
   );
-}
-
-/** Evaluates whether an entry kind satisfies the active category chip. */
-function matchesKindFilter(entryKind: MixEntryKind, filterKind: MixFilterKind): boolean {
-  if (filterKind === "all") return true;
-  if (filterKind === "vxl-hva") return entryKind === "vxl" || entryKind === "hva";
-  return entryKind === filterKind;
 }

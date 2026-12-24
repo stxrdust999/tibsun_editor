@@ -1,4 +1,11 @@
 import { create } from "zustand";
+import {
+  toggleFilterSelection,
+  type ExplorerSortDirection,
+  type ExplorerSortField,
+  type ExplorerSortState,
+  type MixFilterKind,
+} from "../features/mix-explorer/utils/mixHelpers";
 import { mixClose, mixOpen, mixOpenNested } from "../services/tauri/commands";
 import type { MixInfoDto } from "../types/ipc";
 import { useWorkbenchStore } from "./useWorkbenchStore";
@@ -24,6 +31,146 @@ export interface DualPaneMixAssignment {
   seq: number;
 }
 
+/** Asset descriptor previewed in the sidebar while Dual Explorer is active. */
+export type DualPreviewAsset =
+  | {
+      source: "mix";
+      kind: "shp" | "vxl";
+      mixId: number;
+      entryId: number;
+      name: string;
+      size: number;
+    }
+  | {
+      source: "file";
+      kind: "shp" | "vxl";
+      path: string;
+      name: string;
+      size: number;
+    };
+
+const EXPLORER_FILTERS_STORAGE_KEY = "tibsun_explorer_filters_v1";
+
+const VALID_MIX_FILTER_KINDS: readonly MixFilterKind[] = [
+  "all",
+  "shp",
+  "pal",
+  "ini",
+  "mix",
+  "vxl-hva",
+  "tmp",
+];
+
+const VALID_SORT_FIELDS: readonly ExplorerSortField[] = ["name", "size", "kind"];
+
+const VALID_SORT_DIRECTIONS: readonly ExplorerSortDirection[] = ["asc", "desc"];
+
+const DEFAULT_SORT_STATE: ExplorerSortState = {
+  field: "name",
+  direction: "asc",
+};
+
+interface PersistedExplorerFilters {
+  sidebarFilters: MixFilterKind[];
+  dualPaneFilters: Record<DualPaneId, MixFilterKind[]>;
+  dualPaneSorts: Record<DualPaneId, ExplorerSortState>;
+}
+
+const DEFAULT_PERSISTED_FILTERS: PersistedExplorerFilters = {
+  sidebarFilters: [],
+  dualPaneFilters: { left: [], right: [] },
+  dualPaneSorts: {
+    left: { ...DEFAULT_SORT_STATE },
+    right: { ...DEFAULT_SORT_STATE },
+  },
+};
+
+/**
+ * Normalizes a persisted filter value into a deduplicated `MixFilterKind[]`.
+ * Supports legacy single-string entries (`"shp"` -> `["shp"]`, `"all"` -> `[]`).
+ */
+function parseMixFilterList(value: unknown): MixFilterKind[] {
+  if (typeof value === "string") {
+    if (value === "all") return [];
+    const matched = VALID_MIX_FILTER_KINDS.find((kind) => kind === value);
+    return matched ? [matched] : [];
+  }
+
+  if (!Array.isArray(value)) return [];
+
+  const result: MixFilterKind[] = [];
+  for (const item of value) {
+    if (typeof item !== "string" || item === "all") continue;
+    const matched = VALID_MIX_FILTER_KINDS.find((kind) => kind === item);
+    if (matched && !result.includes(matched)) result.push(matched);
+  }
+  return result;
+}
+
+/** Validates a raw persisted sort state against known fields and directions. */
+function parseSortState(value: unknown): ExplorerSortState {
+  if (typeof value !== "object" || value === null) return { ...DEFAULT_SORT_STATE };
+  const record = value as Record<string, unknown>;
+  const field =
+    VALID_SORT_FIELDS.find((candidate) => candidate === record.field) ?? DEFAULT_SORT_STATE.field;
+  const direction =
+    VALID_SORT_DIRECTIONS.find((candidate) => candidate === record.direction) ??
+    DEFAULT_SORT_STATE.direction;
+  return { field, direction };
+}
+
+/** Loads persisted sidebar filters, Dual Explorer filters, and pane sort preferences from `localStorage`. */
+function loadPersistedFilters(): PersistedExplorerFilters {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return DEFAULT_PERSISTED_FILTERS;
+    const raw = window.localStorage.getItem(EXPLORER_FILTERS_STORAGE_KEY);
+    if (!raw) return DEFAULT_PERSISTED_FILTERS;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return DEFAULT_PERSISTED_FILTERS;
+
+    const record = parsed as Record<string, unknown>;
+    const dualFiltersRecord =
+      typeof record.dualPaneFilters === "object" && record.dualPaneFilters !== null
+        ? (record.dualPaneFilters as Record<string, unknown>)
+        : null;
+    const dualSortsRecord =
+      typeof record.dualPaneSorts === "object" && record.dualPaneSorts !== null
+        ? (record.dualPaneSorts as Record<string, unknown>)
+        : null;
+
+    /** Falls back to legacy `sidebarFilter` key when migrating from single-select persistence. */
+    const rawSidebar =
+      record.sidebarFilters !== undefined ? record.sidebarFilters : record.sidebarFilter;
+
+    return {
+      sidebarFilters: parseMixFilterList(rawSidebar),
+      dualPaneFilters: {
+        left: parseMixFilterList(dualFiltersRecord?.left),
+        right: parseMixFilterList(dualFiltersRecord?.right),
+      },
+      dualPaneSorts: {
+        left: parseSortState(dualSortsRecord?.left),
+        right: parseSortState(dualSortsRecord?.right),
+      },
+    };
+  } catch {
+    return DEFAULT_PERSISTED_FILTERS;
+  }
+}
+
+/** Persists sidebar filters, Dual Explorer filters, and pane sort preferences to `localStorage`. */
+function savePersistedFilters(filters: PersistedExplorerFilters): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(EXPLORER_FILTERS_STORAGE_KEY, JSON.stringify(filters));
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
+const initialPersistedFilters = loadPersistedFilters();
+
 let dualAssignmentSeq = 1;
 
 interface MixState {
@@ -39,6 +186,14 @@ interface MixState {
   focusedDualPane: DualPaneId;
   /** Latest MIX archive assignment per Dual Explorer pane. */
   dualPaneAssignments: Record<DualPaneId, DualPaneMixAssignment | null>;
+  /** Asset currently previewed in the sidebar during Dual Explorer mode. */
+  dualPreviewAsset: DualPreviewAsset | null;
+  /** Persisted file-type filter chips active in the sidebar MIX Explorer (empty means all). */
+  sidebarFilters: MixFilterKind[];
+  /** Persisted file-type filter chips per Dual Explorer pane (empty means all). */
+  dualPaneFilters: Record<DualPaneId, MixFilterKind[]>;
+  /** Persisted sort column and direction per Dual Explorer pane. */
+  dualPaneSorts: Record<DualPaneId, ExplorerSortState>;
   openMixFile: (path: string) => Promise<MixInfoDto | null>;
   openNestedMix: (parentMixId: number, entryId: number) => Promise<MixInfoDto | null>;
   navigateToStackIndex: (stackIndex: number) => void;
@@ -48,6 +203,10 @@ interface MixState {
   setFocusedDualPane: (pane: DualPaneId) => void;
   assignMixToFocusedPane: (mixId: number) => void;
   assignMixToPane: (pane: DualPaneId, mixId: number) => void;
+  setDualPreviewAsset: (asset: DualPreviewAsset | null) => void;
+  toggleSidebarFilter: (chip: MixFilterKind) => void;
+  toggleDualPaneFilter: (pane: DualPaneId, chip: MixFilterKind) => void;
+  toggleDualPaneSort: (pane: DualPaneId, field: ExplorerSortField) => void;
   closeMix: (mixId: number) => Promise<void>;
 }
 
@@ -63,6 +222,10 @@ export const useMixStore = create<MixState>((set, get) => ({
   isLoading: false,
   focusedDualPane: "left",
   dualPaneAssignments: { left: null, right: null },
+  dualPreviewAsset: null,
+  sidebarFilters: initialPersistedFilters.sidebarFilters,
+  dualPaneFilters: initialPersistedFilters.dualPaneFilters,
+  dualPaneSorts: initialPersistedFilters.dualPaneSorts,
 
   openMixFile: async (path) => {
     const normalizedPath = path.toLowerCase();
@@ -203,6 +366,49 @@ export const useMixStore = create<MixState>((set, get) => ({
     }));
   },
 
+  setDualPreviewAsset: (asset) => set({ dualPreviewAsset: asset }),
+
+  toggleSidebarFilter: (chip) => {
+    const nextSidebarFilters = toggleFilterSelection(get().sidebarFilters, chip);
+    set({ sidebarFilters: nextSidebarFilters });
+    savePersistedFilters({
+      sidebarFilters: nextSidebarFilters,
+      dualPaneFilters: get().dualPaneFilters,
+      dualPaneSorts: get().dualPaneSorts,
+    });
+  },
+
+  toggleDualPaneFilter: (pane, chip) => {
+    const nextDualPaneFilters: Record<DualPaneId, MixFilterKind[]> = {
+      ...get().dualPaneFilters,
+      [pane]: toggleFilterSelection(get().dualPaneFilters[pane], chip),
+    };
+    set({ dualPaneFilters: nextDualPaneFilters });
+    savePersistedFilters({
+      sidebarFilters: get().sidebarFilters,
+      dualPaneFilters: nextDualPaneFilters,
+      dualPaneSorts: get().dualPaneSorts,
+    });
+  },
+
+  toggleDualPaneSort: (pane, field) => {
+    const currentSort = get().dualPaneSorts[pane];
+    const nextSort: ExplorerSortState =
+      currentSort.field === field
+        ? { field, direction: currentSort.direction === "asc" ? "desc" : "asc" }
+        : { field, direction: "asc" };
+    const nextDualPaneSorts: Record<DualPaneId, ExplorerSortState> = {
+      ...get().dualPaneSorts,
+      [pane]: nextSort,
+    };
+    set({ dualPaneSorts: nextDualPaneSorts });
+    savePersistedFilters({
+      sidebarFilters: get().sidebarFilters,
+      dualPaneFilters: get().dualPaneFilters,
+      dualPaneSorts: nextDualPaneSorts,
+    });
+  },
+
   closeMix: async (mixId) => {
     try {
       await mixClose(mixId);
@@ -238,6 +444,11 @@ export const useMixStore = create<MixState>((set, get) => ({
           state.dualPaneAssignments.right?.mixId === mixId ? null : state.dualPaneAssignments.right,
       };
 
+      const nextDualPreviewAsset =
+        state.dualPreviewAsset?.source === "mix" && state.dualPreviewAsset.mixId === mixId
+          ? null
+          : state.dualPreviewAsset;
+
       return {
         archives: nextArchives,
         rootMixIds: nextRootMixIds,
@@ -245,6 +456,7 @@ export const useMixStore = create<MixState>((set, get) => ({
         selectedEntry:
           state.selectedEntry?.mixId === mixId ? null : state.selectedEntry,
         dualPaneAssignments: nextDualPaneAssignments,
+        dualPreviewAsset: nextDualPreviewAsset,
       };
     });
   },

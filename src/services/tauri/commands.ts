@@ -9,6 +9,7 @@ import type {
   IniInfoDto,
   IniSectionDto,
   MixInfoDto,
+  PalBatchExportResultDto,
   PaletteDto,
   PaletteSummaryDto,
   RgbTuple,
@@ -158,11 +159,30 @@ export async function mixInsertFiles(mixId: number, filePaths: string[]): Promis
   return invoke<MixInfoDto>("mix_insert_files", { mixId, filePaths });
 }
 
+/** Removes selected entries from a loaded `.mix` archive and returns its updated metadata. */
+export async function mixDeleteEntries(mixId: number, entryIds: number[]): Promise<MixInfoDto> {
+  return invoke<MixInfoDto>("mix_delete_entries", { mixId, entryIds });
+}
+
+/** Extracts selected entries of a MIX archive into `destDir` and returns the extracted count. */
+export async function mixExtractEntries(
+  mixId: number,
+  entryIds: number[],
+  destDir: string,
+): Promise<number> {
+  return invoke<number>("mix_extract_entries", { mixId, entryIds, destDir });
+}
+
 /* ---------------------------- FILESYSTEM IPC ----------------------------- */
 
 /** Lists subdirectories and files inside a host filesystem path for the Explorer pane. */
 export async function fsListDirectory(path: string): Promise<DirectoryListingDto> {
   return invoke<DirectoryListingDto>("fs_list_directory", { path });
+}
+
+/** Deletes one or more files from the host filesystem and returns the deleted count. */
+export async function fsDeleteFiles(paths: string[]): Promise<number> {
+  return invoke<number>("fs_delete_files", { paths });
 }
 
 /* ------------------------------ PALETTE IPC ------------------------------ */
@@ -185,6 +205,11 @@ export async function palLoadFile(path: string): Promise<PaletteDto> {
 /** Loads a `.pal` entry directly from an open MIX archive. */
 export async function palLoadFromMix(mixId: number, entryId: number): Promise<PaletteDto> {
   return invoke<PaletteDto>("pal_load_from_mix", { mixId, entryId });
+}
+
+/** Exports all loaded palettes as `.pal` files into `destDir`. */
+export async function palExportAll(destDir: string): Promise<PalBatchExportResultDto> {
+  return invoke<PalBatchExportResultDto>("pal_export_all", { destDir });
 }
 
 /* -------------------------------- SHP IPC -------------------------------- */

@@ -69,6 +69,13 @@ export interface PaletteDto {
   colors: RgbTuple[];
 }
 
+/** Batch palette export summary returned by `pal_export_all`. */
+export interface PalBatchExportResultDto {
+  exportedCount: number;
+  foldersCreated: string[];
+  destDir: string;
+}
+
 /** Per-frame bounding box and metadata for a loaded SHP sprite. */
 export interface ShpFrameMetaDto {
   index: number;
