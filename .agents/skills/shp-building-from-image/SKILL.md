@@ -18,10 +18,11 @@ Fluxo estruturado para orquestrar subagentes `/browser` em uma instância aberta
 
 1. **Staging da imagem de referência (obrigatório para os subagentes `/browser`):**
    - Copie a imagem de referência para `<ArtifactDir>/browser_sandbox/references/<nome>.png` (ou `.jpg`) antes de invocar o primeiro subagente `/browser`, passando o caminho completo da cópia em cada etapa.
-2. **Atenção ao runtime Tauri vs. Vite Web (`localhost:1420`):**
+2. **Runtime Tauri vs. Vite Web (`localhost:1420`) — Fallback Web Isolado:**
    - `http://localhost:1420` serve apenas o frontend Vite sem `window.__TAURI_INTERNALS__`.
-   - Se o `/browser` reportar `TypeError: Cannot read properties of undefined (reading 'invoke')`, **não entre em loop**: solicite autorização do usuário antes de ativar qualquer fallback temporário em memória em `src/services/tauri/commands.ts` (usando a paleta oficial real `unittem.pal` de 256 cores) e **remova o fallback ao concluir** (ou mantenha-o apenas enquanto o usuário estiver editando na aba, pois o Vite HMR recarrega a página ao reverter o arquivo).
-   - **Persistência entre subagentes:** no modo fallback web, persista o documento SHP em `localStorage` (ex.: `tibsun_browser_fallback_shp_v1`) a cada `shpUpdateFrameIndices`/`shpFrameOp`, e faça `shpCreateNew` restaurar automaticamente o documento salvo quando as dimensões e o número de frames coincidirem. Assim, cada novo subagente retoma exatamente de onde o anterior parou com 1 clique (`Novo arquivo .shp → Estrutura 96×96 → 2 frames → Criar SHP`).
+   - O projeto já possui um **fallback web isolado permanente** em `src/services/tauri/webFallback.ts`, ativado automaticamente apenas quando `import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)` (removido via tree-shaking em builds de produção e completamente inativo no runtime Tauri desktop nativo).
+   - **Não é necessário editar ou reverter `src/services/tauri/commands.ts`** nem pedir autorização para fallback temporário: o módulo já fornece a paleta oficial real `unittem.pal` (256 cores), `Auto-Sombra Isométrica` fiel a `shadows.rs` e suporte direto ao botão **Salvar .shp** no navegador (gerando o download do arquivo binário `.shp` compatível com Tiberian Sun).
+   - **Persistência entre subagentes:** no modo fallback web, o documento SHP ativo é persistido automaticamente em `localStorage` sob a chave `tibsun_web_agent_shp_v1` a cada `shpUpdateFrameIndices`/`shpFrameOp`, e `shpCreateNew` restaura o documento salvo quando as dimensões e o número de frames coincidirem. Assim, cada novo subagente retoma exatamente de onde o anterior parou com 1 clique (`Novo arquivo .shp → Estrutura 96×96 → 2 frames → Criar SHP`).
 
 ---
 
@@ -56,7 +57,7 @@ Construções do Tiberian Sun **não são pixel art cartoon** — elas imitam **
 ### Pipeline em 7 Etapas Granulares
 
 1. **Etapa 1 — Setup e Silhueta Macro (Massas Principais):**
-   - Limpar estado anterior do `localStorage` (se em fallback), criar o `.shp` (`Novo arquivo .shp → Estrutura 96×96`, `2` frames), ativar no Inspetor Contextual o fundo desejado (**`Terreno Temperate`** ou **`Snow`**) e o remap da facção (**`Nod`** ou **`GDI`**).
+   - Limpar estado anterior do `localStorage` (chave `tibsun_web_agent_shp_v1`, quando em fallback web), criar o `.shp` (`Novo arquivo .shp → Estrutura 96×96`, `2` frames), ativar no Inspetor Contextual o fundo desejado (**`Terreno Temperate`** ou **`Snow`**) e o remap da facção (**`Nod`** ou **`GDI`**).
    - Usar ferramentas de forma (`Retângulo`, `Linha`, `Balde`) para bloquear rapidamente a fundação isométrica 2:1 e os volumes principais (casco central, cúpula/torre principal, blocos primários) sem contornos pretos.
 2. **Etapa 2 — Arquitetura Secundária e Recortes Volumétricos:**
    - Adicionar e integrar os volumes secundários da referência à silhueta macro: contrafortes, escotilhas/portões, rampas/dutos inclinados, antenas, abas blindadas e chanfros estruturais.
@@ -79,7 +80,7 @@ Construções do Tiberian Sun **não são pixel art cartoon** — elas imitam **
    - Gerar a base com **`Auto-Sombra Isométrica`**, ativar o toggle **`Sombra`** no Frame `#0` e **inspecionar criticamente** o Frame `#1 · SHD` (limpando/ajustando manualmente no índice `1` com Lápis/Borracha para garantir ancoragem na base isométrica, projeção coerente para a direita/sudeste e ausência de ilhas flutuantes).
 7. **Etapa 7 — Validação Final em Live Preview `1×`/`2×` e Entrega:**
    - Conferir o Frame `#0 · SPR` com **Sombra ativa**, **`Terreno Temperate` (ou `Snow`)** e **Remap da facção** em `1×` e `2×`.
-   - Capturar screenshot final mostrando **Canvas + Timeline + Live Preview** e deixar a aba aberta pronta para o usuário dar zoom/editar (removendo o fallback temporário apenas quando o usuário liberar).
+   - Capturar screenshot final mostrando **Canvas + Timeline + Live Preview** e deixar a aba aberta pronta para o usuário dar zoom, editar e exportar diretamente pelo botão **Salvar .shp** (download binário TS via `webFallback.ts`, sem necessidade de editar ou reverter `commands.ts`).
 
 ---
 
@@ -91,4 +92,4 @@ Construções do Tiberian Sun **não são pixel art cartoon** — elas imitam **
 - [ ] Sujeira entrópica e sinais de envelhecimento (*aging*) coerentes com o terreno ativo (`Temperate` ou `Snow`)
 - [ ] Detalhes de facção exclusivamente na faixa Remap `16..31` (validado alternando `Nod` ↔ `GDI`)
 - [ ] Frame `#0` limpo de artefatos e Frame de sombra (`#1 · SHD`) revisado e ancorado à silhueta
-- [ ] Fallback temporário de browser removido ao finalizar (após liberação do usuário)
+- [ ] Aba mantida aberta com estado persistido em `localStorage` (`tibsun_web_agent_shp_v1`) e pronta para exportação direta pelo botão **Salvar .shp** (sem alterações temporárias pendentes em `commands.ts`)

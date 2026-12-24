@@ -24,3 +24,4 @@ Um Architecture Decision Record (ADR) registra uma decisão arquitetural relevan
 - [0003 — Adotar arquitetura de crates e workflow híbrido de mod](0003-adotar-arquitetura-de-crates-e-workflow-hibrido-de-mod.md) (`accepted`, 2026-12-23)
 - [0004 — Adotar UX de workbench em 4 zonas e estúdios especializados](0004-adotar-ux-de-workbench-em-4-zonas-e-estudios-especializados.md) (`accepted`, 2026-12-23)
 - [0005 — Adotar shadcn/ui (Base UI) e Explorer Dual-Pane com Drag & Drop](0005-adotar-shadcn-ui-base-ui-e-explorer-dual-pane-com-drag-and-drop.md) (`accepted`, 2026-12-24)
+- [0006 — Adotar fallback web isolado para operação em navegador dev](0006-adotar-fallback-web-isolado-para-operacao-em-navegador-dev.md) (`accepted`, 2026-12-24)
