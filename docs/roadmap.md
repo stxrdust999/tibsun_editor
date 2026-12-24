@@ -17,6 +17,23 @@ Acompanhamento versionado das fases de desenvolvimento do `tibsun_editor` (foco 
 
 ---
 
+## Melhorias de UX & Dual-Pane Explorer (Fora do Planejamento Inicial)
+
+Evoluções ergonômicas incorporadas após a Fase 4 para aproximar a produtividade de gerenciamento de arquivos do **XCC Mixer** dentro do Workbench em 4 zonas (detalhadas no [ADR-0005](adr/0005-adotar-shadcn-ui-base-ui-e-explorer-dual-pane-com-drag-and-drop.md)):
+
+- [x] **Tooltips `shadcn/ui` (Base UI) na `ActivityBar`:** substituição de `title` nativos por tooltips posicionados à direita com rótulo e atalho de teclado (`<kbd>`).
+- [x] **Pasta do Jogo sempre aberta por padrão no `MIX Explorer`:** lista de `.mix` detectados na instalação do Tiberian Sun expandida no topo da sidebar para abertura/foco em 1 clique, botão explícito `X` para fechar cada `.mix` aberto e modo simplificado quando o `Dual Explorer` está ativo (roteando cliques para o painel focado com badges `ESQ`/`DIR`).
+- [x] **Context Menu `shadcn/ui` nos itens do `MIX Explorer`:** ações contextuais (*Entrar no MIX* / *Abrir no Estúdio* / *Ativar Paleta*, *Extrair / Salvar como...*, *Copiar nome* e *Copiar ID Hex*) em lista, grid e arquivos abertos, removendo botões inline e liberando espaço horizontal.
+- [x] **Breadcrumb `shadcn/ui` fino (`h-4`) abaixo da `TabBar`:** trilha de navegação compacta (`WorkbenchBreadcrumbBar`) promovida para a área central e removida de dentro do `MIX Explorer`.
+- [x] **Painel de Problemas e Logs redimensionável (`Resizable` `shadcn/ui`):** divisão vertical com `react-resizable-panels` permitindo ajustar livremente a altura do `BottomPanel`.
+- [x] **Aba central `Dual Explorer` estilo XCC Mixer:** aba dedicada (`kind: "dual-explorer"`) com dois painéis independentes lado a lado com paridade completa (`Abrir pasta...`, `Pasta do TS`, `Abrir .mix`, `Atualizar`, barra de caminho editável inline, busca + chips de filtro por tipo, foco visual por painel e abertura in-pane de `.mix`), separados por alça redimensionável.
+- [x] **Drag & Drop (cópia) entre painéis Windows ↔ MIX:** extração direta `MIX → Windows` e inserção `Windows → MIX` (`mix_insert_files`) com modal de confirmação de substituição em conflitos (case-insensitive) e escrita atômica preservando `local mix database.dat` (LMD), `SHA-1` e ordenação por `id as i32`.
+- [x] **Alerta de conjunto de animação SHP:** guarda (`shpFamilyGuard`) ao salvar ou fechar um `.shp` alterado que pertence a um conjunto relacionado (`building.shp` ↔ `building_a.shp`, `building_b.shp`, `building_x.shp`), avisando quando apenas um arquivo do conjunto foi modificado.
+- [x] **Chips `ENC` e `SHA1` na `StatusBar`:** indicadores de criptografia Blowfish e checksum SHA-1 do `.mix` ativo movidos para a barra inferior, entre a pasta do jogo e a contagem de MIX abertos.
+- [x] **Deduplicação da busca:** remoção dos gatilhos redundantes da `TabBar` e `StatusBar`, mantendo apenas o botão da `ActivityBar` e o atalho global `Ctrl+P`.
+
+---
+
 ## Próxima Fase — Detalhamento da Fase 5 (Pipeline de Projeto de Mod)
 
 - [ ] **Manifesto `tibsun.mod.toml`** (`crates/ts-mod-engine/src/manifest.rs`): nome do mod, `game_dir`, paletas padrão por pasta/regra, alvos de empacotamento (`expand02.mix`, `ecache02.mix` ou arquivos soltos) e regras de compilação de sprites/cameos.
@@ -37,6 +54,6 @@ Acompanhamento versionado das fases de desenvolvimento do `tibsun_editor` (foco 
 
 ## Referências
 
-- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0004`)
+- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0005`)
 - [docs/ai/implementation-plan.md](ai/implementation-plan.md) — Plano técnico bruto original da sessão de concepção
 - [docs/todo/README.md](todo/README.md) — Backlog futuro
