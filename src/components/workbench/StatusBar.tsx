@@ -15,7 +15,11 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { openDirectoryDialog, openFileDialog } from "../../services/tauri/commands";
+import {
+  openDirectoryDialog,
+  openFileDialog,
+  palExportAll,
+} from "../../services/tauri/commands";
 import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
 import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
@@ -131,6 +135,28 @@ export function StatusBar() {
         if (typeof selected === "string") await loadPaletteFile(selected);
       } catch (error) {
         addLog("error", "Paleta", `Erro ao selecionar paleta: ${String(error)}`);
+      }
+      return;
+    }
+
+    if (value === "__export_all__") {
+      try {
+        const selectedDir = await openDirectoryDialog({
+          title: "Selecionar pasta para exportar paletas (.pal)",
+        });
+        if (!selectedDir) return;
+        const result = await palExportAll(selectedDir);
+        const foldersSuffix =
+          result.foldersCreated.length > 0
+            ? ` (subpastas: ${result.foldersCreated.join(", ")})`
+            : "";
+        addLog(
+          "success",
+          "Paleta",
+          `${result.exportedCount} paleta${result.exportedCount === 1 ? "" : "s"} exportada${result.exportedCount === 1 ? "" : "s"} para ${result.destDir}${foldersSuffix}.`,
+        );
+      } catch (error) {
+        addLog("error", "Paleta", `Erro ao exportar paletas: ${String(error)}`);
       }
       return;
     }
@@ -376,6 +402,9 @@ export function StatusBar() {
             ))}
             <option value="__load__" className="bg-zinc-900 text-amber-300">
               + Carregar arquivo .pal...
+            </option>
+            <option value="__export_all__" className="bg-zinc-900 text-emerald-300">
+              ↓ Exportar todas as paletas (.pal)...
             </option>
           </select>
         </label>
