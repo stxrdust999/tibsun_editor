@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use ts_formats::mix::{MixArchive, MixEntry};
 use ts_formats::pal::{Palette, Rgb, TS_REMAP_START};
 use ts_formats::shp::ShpFile;
+use ts_formats::tmp::TmpFile;
+use ts_formats::vxl::{HvaFile, VxlFile};
 use ts_mod_engine::vfs::GameVfs;
 
 /// Origem de um arquivo MIX carregado em memória (arquivo em disco ou MIX aninhado em buffer).
@@ -104,6 +106,24 @@ pub struct LoadedIni {
     pub dirty: bool,
 }
 
+/// Documento VXL (e animação HVA opcional) mantido aberto na sessão do editor.
+pub struct LoadedVxl {
+    pub id: u64,
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub vxl: VxlFile,
+    pub hva: Option<HvaFile>,
+    pub dirty: bool,
+}
+
+/// Documento TMP isométrico mantido aberto na sessão do editor.
+pub struct LoadedTmp {
+    pub id: u64,
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub tmp: TmpFile,
+}
+
 /// Estado compartilhado entre todos os comandos IPC do backend Tauri.
 pub struct AppState {
     next_id: u64,
@@ -111,6 +131,8 @@ pub struct AppState {
     pub shp_documents: HashMap<u64, LoadedShp>,
     pub palettes: HashMap<u64, LoadedPalette>,
     pub ini_documents: HashMap<u64, LoadedIni>,
+    pub vxl_documents: HashMap<u64, LoadedVxl>,
+    pub tmp_documents: HashMap<u64, LoadedTmp>,
     pub game_vfs: Option<GameVfs>,
     pub game_dir: Option<PathBuf>,
 }
@@ -130,6 +152,8 @@ impl AppState {
             shp_documents: HashMap::new(),
             palettes: HashMap::new(),
             ini_documents: HashMap::new(),
+            vxl_documents: HashMap::new(),
+            tmp_documents: HashMap::new(),
             game_vfs: None,
             game_dir: None,
         };

@@ -1,10 +1,12 @@
-//! Comandos IPC Tauri v2 para manipulação de arquivos MIX, PAL, SHP, INI e contexto do jogo.
+//! Comandos IPC Tauri v2 para manipulação de arquivos MIX, PAL, SHP, INI, VXL, TMP e contexto do jogo.
 
 pub mod game;
 pub mod ini;
 pub mod mix;
 pub mod pal;
 pub mod shp;
+pub mod tmp;
+pub mod vxl;
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};

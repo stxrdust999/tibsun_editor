@@ -5,7 +5,7 @@ pub mod state;
 
 use std::sync::Mutex;
 
-use crate::commands::{game, ini, mix, pal, shp};
+use crate::commands::{game, ini, mix, pal, shp, tmp, vxl};
 use crate::state::AppState;
 
 /// Inicializa e executa a aplicação desktop Tauri v2 com plugins, estado global e comandos IPC.
@@ -45,12 +45,28 @@ pub fn run() {
             game::pal_auto_select,
             game::vfs_open_asset_as_shp,
             game::vfs_open_asset_as_ini,
+            game::vfs_open_asset_as_vxl,
             ini::ini_open_file,
             ini::ini_open_from_mix,
             ini::ini_update_content,
             ini::ini_save,
             ini::ini_close,
             ini::ini_validate,
+            vxl::vxl_open_file,
+            vxl::vxl_open_from_mix,
+            vxl::vxl_create_new,
+            vxl::vxl_close,
+            vxl::vxl_get_section_voxels,
+            vxl::vxl_get_hva_frame,
+            vxl::vxl_edit_voxels,
+            vxl::vxl_recalculate_normals,
+            vxl::vxl_save,
+            vxl::vxl_import_external,
+            vxl::vxl_load_hva_file,
+            tmp::tmp_open_file,
+            tmp::tmp_open_from_mix,
+            tmp::tmp_close,
+            tmp::tmp_render,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar aplicação Tauri");

@@ -7,6 +7,7 @@ use serde::Serialize;
 use tauri::State;
 use ts_formats::mix::compute_ts_mix_id;
 use ts_formats::shp::ShpFile;
+use ts_formats::vxl::VxlFile;
 use ts_mod_engine::game_detect::detect_tibsun_installations;
 use ts_mod_engine::palette_selector::recommend_palette_name;
 use ts_mod_engine::vfs::GameVfs;
@@ -15,7 +16,10 @@ use crate::commands::ini::{IniInfoDto, decode_ini_bytes, loaded_ini_to_dto};
 use crate::commands::lock_state;
 use crate::commands::pal::{PaletteDto, PaletteSummaryDto, loaded_palette_to_dto};
 use crate::commands::shp::{ShpInfoDto, loaded_shp_to_dto};
-use crate::state::{AppState, LoadedIni, LoadedPalette, LoadedShp};
+use crate::commands::vxl::{
+    VxlInfoDto, loaded_vxl_to_dto, try_load_companion_hva_from_mix_or_vfs,
+};
+use crate::state::{AppState, LoadedIni, LoadedPalette, LoadedShp, LoadedVxl};
 
 /// Instalação de Tiberian Sun / Firestorm detectada automaticamente no sistema.
 #[derive(Debug, Clone, Serialize)]
@@ -92,7 +96,7 @@ fn normalize_asset_filename(asset_name: &str, default_ext: &str) -> Result<Strin
 }
 
 /// Lê os bytes de um asset procurando primeiro no `GameVfs` e, como fallback, nos MIXes abertos no Explorer.
-fn read_asset_from_vfs_or_open_mixes(
+pub(crate) fn read_asset_from_vfs_or_open_mixes(
     app_state: &mut AppState,
     resolved_name: &str,
 ) -> Result<(String, Vec<u8>), String> {
@@ -271,5 +275,34 @@ pub fn vfs_open_asset_as_ini(
     };
     let dto = loaded_ini_to_dto(&loaded);
     app_state.ini_documents.insert(ini_id, loaded);
+    Ok(dto)
+}
+
+/// Abre um modelo voxel `.vxl` (e seu `.hva` companheiro, se existir) via VFS do jogo ou MIXes abertos.
+#[tauri::command]
+pub fn vfs_open_asset_as_vxl(
+    asset_name: String,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<VxlInfoDto, String> {
+    let resolved_name = normalize_asset_filename(&asset_name, "vxl")?;
+    let mut app_state = lock_state(&state)?;
+
+    let (display_name, raw_bytes) =
+        read_asset_from_vfs_or_open_mixes(&mut app_state, &resolved_name)?;
+    let vxl = VxlFile::from_bytes(&raw_bytes)
+        .map_err(|error| format!("falha ao decodificar VXL '{display_name}': {error}"))?;
+    let hva = try_load_companion_hva_from_mix_or_vfs(&mut app_state, None, &display_name);
+
+    let vxl_id = app_state.allocate_id();
+    let loaded = LoadedVxl {
+        id: vxl_id,
+        name: display_name,
+        path: None,
+        vxl,
+        hva,
+        dirty: false,
+    };
+    let dto = loaded_vxl_to_dto(&loaded);
+    app_state.vxl_documents.insert(vxl_id, loaded);
     Ok(dto)
 }
