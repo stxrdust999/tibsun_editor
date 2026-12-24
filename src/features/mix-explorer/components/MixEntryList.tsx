@@ -3,11 +3,14 @@ import {
   CornerLeftUp,
   Download,
   ExternalLink,
+  FolderDown,
   FolderInput,
   Hash,
   Palette,
+  Trash2,
 } from "lucide-react";
 import type React from "react";
+import { useMemo } from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -23,17 +26,26 @@ import {
   getSuggestedExtractFilename,
 } from "../utils/mixHelpers";
 import { MixEntryIcon } from "./MixEntryIcon";
-import { EXPLORER_DND_MIME, type ExplorerDragPayload } from "./WindowsFolderPane";
+import {
+  endExplorerDrag,
+  type ExplorerDragPayload,
+  startExplorerDrag,
+} from "./WindowsFolderPane";
 
 interface MixEntryListProps {
   mixId: number;
   entries: MixEntryDto[];
-  selectedEntryId: number | null;
+  selectedEntryIds: ReadonlySet<number>;
   parentArchiveName: string | null;
+  canDeleteEntries?: boolean;
   onNavigateUp: () => void;
-  onSelectEntry: (entry: MixEntryDto) => void;
+  onRowClick: (entry: MixEntryDto, event: React.MouseEvent<HTMLDivElement>) => void;
+  onContextMenuEntry?: (entry: MixEntryDto) => void;
+  onSelectAll?: () => void;
   onActivateEntry: (entry: MixEntryDto) => void;
   onExtractEntry: (entry: MixEntryDto) => void;
+  onExtractEntries?: (entries: MixEntryDto[]) => void;
+  onDeleteEntries?: (entries: MixEntryDto[]) => void;
 }
 
 /** Returns the primary context-menu label for a MIX entry, or `null` when it has no viewer. */
@@ -53,33 +65,63 @@ function getPrimaryActionLabel(entry: MixEntryDto): string | null {
 /**
  * Dense list view for entries inside a MIX archive.
  * - Pins a `..` parent-navigation row at the top when browsing inside a nested MIX.
- * - Exposes entry actions through a right-click ContextMenu and supports dragging entries
- *   onto Windows folder panes for direct extraction.
+ * - Supports multi-selection (`Ctrl+Click`, `Shift+Click`, `Ctrl+A`), batch ContextMenu actions,
+ *   and dragging single or multiple selected entries onto Windows folder panes.
  */
 export function MixEntryList({
   mixId,
   entries,
-  selectedEntryId,
+  selectedEntryIds,
   parentArchiveName,
+  canDeleteEntries = true,
   onNavigateUp,
-  onSelectEntry,
+  onRowClick,
+  onContextMenuEntry,
+  onSelectAll,
   onActivateEntry,
   onExtractEntry,
+  onExtractEntries,
+  onDeleteEntries,
 }: MixEntryListProps) {
-  /** Serializes a dragged MIX entry for extraction onto a Windows folder pane. */
+  const selectedEntries = useMemo(
+    () => entries.filter((entry) => selectedEntryIds.has(entry.id)),
+    [entries, selectedEntryIds],
+  );
+
+  /** Serializes all selected entries (or the dragged entry alone) for extraction onto a Windows pane. */
   function handleDragStart(entry: MixEntryDto, event: React.DragEvent<HTMLDivElement>) {
+    const draggedEntries =
+      selectedEntryIds.has(entry.id) && selectedEntries.length > 0 ? selectedEntries : [entry];
+
     const payload: ExplorerDragPayload = {
       source: "mix",
       mixId,
-      entryId: entry.id,
-      name: getSuggestedExtractFilename(entry),
+      entries: draggedEntries.map((item) => ({
+        entryId: item.id,
+        name: getSuggestedExtractFilename(item),
+      })),
     };
-    event.dataTransfer.setData(EXPLORER_DND_MIME, JSON.stringify(payload));
-    event.dataTransfer.effectAllowed = "copy";
+    startExplorerDrag(payload, event.dataTransfer);
+  }
+
+  /** Handles `Ctrl+A` / `Cmd+A` keyboard shortcut to select every visible entry. */
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+      if (!onSelectAll) return;
+      event.preventDefault();
+      onSelectAll();
+    }
   }
 
   return (
-    <div className="flex-1 overflow-y-auto" role="listbox" aria-label="Entradas do arquivo MIX">
+    <div
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
+      className="flex-1 overflow-y-auto focus:outline-none"
+      role="listbox"
+      aria-multiselectable="true"
+      aria-label="Entradas do arquivo MIX"
+    >
       <div className="divide-y divide-zinc-800/60">
         {/* parent archive navigation - action */}
         {parentArchiveName !== null && (
@@ -104,7 +146,8 @@ export function MixEntryList({
           </div>
         ) : (
           entries.map((entry) => {
-            const isSelected = selectedEntryId === entry.id;
+            const isSelected = selectedEntryIds.has(entry.id);
+            const isBatchContext = isSelected && selectedEntries.length > 1;
             const isNestedMix = entry.kind === "mix";
             const displayName = getEntryDisplayName(entry);
             const hexId = formatEntryHexId(entry.idHex);
@@ -119,9 +162,10 @@ export function MixEntryList({
                     aria-selected={isSelected}
                     draggable
                     onDragStart={(event) => handleDragStart(entry, event)}
-                    onClick={() => onSelectEntry(entry)}
+                    onDragEnd={endExplorerDrag}
+                    onClick={(event) => onRowClick(entry, event)}
                     onDoubleClick={() => onActivateEntry(entry)}
-                    onContextMenu={() => onSelectEntry(entry)}
+                    onContextMenu={() => onContextMenuEntry?.(entry)}
                     title={
                       isNestedMix
                         ? `${displayName} — MIX aninhado (duplo clique para entrar)`
@@ -161,33 +205,77 @@ export function MixEntryList({
                 </ContextMenuTrigger>
 
                 <ContextMenuContent>
-                  {primaryActionLabel && (
-                    <ContextMenuItem onClick={() => onActivateEntry(entry)}>
-                      {entry.kind === "mix" ? (
-                        <FolderInput className="h-3.5 w-3.5 text-sky-400" />
-                      ) : entry.kind === "pal" ? (
-                        <Palette className="h-3.5 w-3.5 text-fuchsia-400" />
-                      ) : (
-                        <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+                  {isBatchContext ? (
+                    <>
+                      {onExtractEntries && (
+                        <ContextMenuItem onClick={() => onExtractEntries(selectedEntries)}>
+                          <FolderDown className="h-3.5 w-3.5 text-amber-400" />
+                          <span>
+                            Extrair {selectedEntries.length} selecionado(s) para pasta...
+                          </span>
+                        </ContextMenuItem>
                       )}
-                      <span>{primaryActionLabel}</span>
-                    </ContextMenuItem>
+                      {onDeleteEntries && canDeleteEntries && (
+                        <ContextMenuItem
+                          variant="destructive"
+                          onClick={() => onDeleteEntries(selectedEntries)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Excluir {selectedEntries.length} selecionado(s) do .mix</span>
+                        </ContextMenuItem>
+                      )}
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onClick={() =>
+                          void navigator.clipboard.writeText(
+                            selectedEntries.map((item) => getEntryDisplayName(item)).join("\n"),
+                          )
+                        }
+                      >
+                        <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Copiar nomes</span>
+                      </ContextMenuItem>
+                    </>
+                  ) : (
+                    <>
+                      {primaryActionLabel && (
+                        <ContextMenuItem onClick={() => onActivateEntry(entry)}>
+                          {entry.kind === "mix" ? (
+                            <FolderInput className="h-3.5 w-3.5 text-sky-400" />
+                          ) : entry.kind === "pal" ? (
+                            <Palette className="h-3.5 w-3.5 text-fuchsia-400" />
+                          ) : (
+                            <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+                          )}
+                          <span>{primaryActionLabel}</span>
+                        </ContextMenuItem>
+                      )}
+                      <ContextMenuItem onClick={() => onExtractEntry(entry)}>
+                        <Download className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Extrair / Salvar como...</span>
+                      </ContextMenuItem>
+                      {onDeleteEntries && canDeleteEntries && (
+                        <ContextMenuItem
+                          variant="destructive"
+                          onClick={() => onDeleteEntries([entry])}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Excluir do .mix</span>
+                        </ContextMenuItem>
+                      )}
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onClick={() => void navigator.clipboard.writeText(displayName)}
+                      >
+                        <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Copiar nome</span>
+                      </ContextMenuItem>
+                      <ContextMenuItem onClick={() => void navigator.clipboard.writeText(hexId)}>
+                        <Hash className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Copiar ID Hex</span>
+                      </ContextMenuItem>
+                    </>
                   )}
-                  <ContextMenuItem onClick={() => onExtractEntry(entry)}>
-                    <Download className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Extrair / Salvar como...</span>
-                  </ContextMenuItem>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem
-                    onClick={() => void navigator.clipboard.writeText(displayName)}
-                  >
-                    <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Copiar nome</span>
-                  </ContextMenuItem>
-                  <ContextMenuItem onClick={() => void navigator.clipboard.writeText(hexId)}>
-                    <Hash className="h-3.5 w-3.5 text-zinc-400" />
-                    <span>Copiar ID Hex</span>
-                  </ContextMenuItem>
                 </ContextMenuContent>
               </ContextMenu>
             );

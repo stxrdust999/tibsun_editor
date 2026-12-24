@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
   Archive,
+  ArrowLeft,
+  ArrowRight,
   CornerDownLeft,
   FolderOpen,
   Gamepad2,
@@ -19,6 +21,8 @@ import {
 } from "@/components/ui/resizable";
 import {
   iniOpenFromMix,
+  mixDeleteEntries,
+  mixExtractEntries,
   mixExtractEntry,
   mixInsertFiles,
   mixOpenNested,
@@ -39,8 +43,11 @@ import { usePaletteStore } from "../../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../../stores/useWorkbenchStore";
 import type { MixEntryDto, MixInfoDto } from "../../../types/ipc";
 import {
+  type ExplorerSortDirection,
+  type ExplorerSortField,
   getEntryDisplayName,
   getSuggestedExtractFilename,
+  isFilterChipActive,
   matchesEntryFilter,
   MIX_FILTER_CHIPS,
   type MixFilterKind,
@@ -48,11 +55,10 @@ import {
 import { evictMixThumbnails } from "../utils/thumbnailCache";
 import { MixEntryList } from "./MixEntryList";
 import {
-  EXPLORER_DND_MIME,
+  endExplorerDrag,
   ExplorerSortControl,
-  type ExplorerSortDirection,
-  type ExplorerSortField,
   getParentDirectoryPath,
+  hasExplorerDragPayload,
   parseExplorerDragPayload,
   type WindowsDraggedFile,
   WindowsFolderPane,
@@ -66,41 +72,94 @@ interface PendingMixOverwrite {
   conflictingNames: string[];
 }
 
+interface PendingMixDelete {
+  targetArchive: MixInfoDto;
+  entries: MixEntryDto[];
+}
+
+type PaneHistoryEntry =
+  | {
+      mode: "windows";
+      windowsPath: string;
+    }
+  | {
+      mode: "mix";
+      stack: MixBreadcrumbItem[];
+      originFolderPath: string | null;
+    };
+
+interface PaneHistoryState {
+  entries: PaneHistoryEntry[];
+  index: number;
+}
+
+/** Compares two browser-history entries to avoid pushing consecutive identical locations. */
+function areHistoryEntriesEqual(first: PaneHistoryEntry, second: PaneHistoryEntry): boolean {
+  if (first.mode !== second.mode) return false;
+  if (first.mode === "windows" && second.mode === "windows")
+    return first.windowsPath.toLowerCase() === second.windowsPath.toLowerCase();
+  if (first.mode === "mix" && second.mode === "mix") {
+    if (first.stack.length !== second.stack.length) return false;
+    return first.stack.every((item, index) => item.mixId === second.stack[index]?.mixId);
+  }
+  return false;
+}
+
 interface DualMixPaneProps {
   localStack: MixBreadcrumbItem[];
   originFolderPath: string | null;
-  onChangeStack: React.Dispatch<React.SetStateAction<MixBreadcrumbItem[]>>;
+  activeFilters: readonly MixFilterKind[];
+  onToggleFilter: (chip: MixFilterKind) => void;
+  sortField: ExplorerSortField;
+  sortDirection: ExplorerSortDirection;
+  onToggleSort: (field: ExplorerSortField) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onChangeStack: (updater: (stack: MixBreadcrumbItem[]) => MixBreadcrumbItem[]) => void;
   onSelectRootMix: (mixId: number) => void;
   onOpenMixPath: (mixPath: string) => Promise<void>;
   onNavigateToWindowsFolder: (folderPath: string) => void;
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
+  onRequestDeleteEntries: (pending: PendingMixDelete) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
-  isInserting: boolean;
+  isMutatingArchive: boolean;
 }
 
 /**
  * Independent MIX browser pane inside the Dual Explorer tab.
- * - Shares toolbar parity with `WindowsFolderPane` (folder picker, TS game dir, MIX picker, inline path bar).
+ * - Shares toolbar parity with `WindowsFolderPane` (folder picker, TS game dir, MIX picker, inline path bar + history buttons).
  * - Maintains its own nested MIX navigation stack separate from the sidebar and supports `..` back to host folders.
- * - Supports opening assets in studios, extracting entries, dragging to Windows panes,
- *   and receiving dropped Windows files via `mix_insert_files`.
+ * - Supports multi-selection (`Ctrl+Click`, `Shift+Click`, `Ctrl+A`), batch extract/delete, and bidirectional Drag & Drop.
  */
 function DualMixPane({
   localStack,
   originFolderPath,
+  activeFilters,
+  onToggleFilter,
+  sortField,
+  sortDirection,
+  onToggleSort,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
   onChangeStack,
   onSelectRootMix,
   onOpenMixPath,
   onNavigateToWindowsFolder,
   onRequestOverwrite,
+  onRequestDeleteEntries,
   onCommitInsert,
-  isInserting,
+  isMutatingArchive,
 }: DualMixPaneProps) {
   const gameDir = useGameStore((state) => state.gameDir);
   const archives = useMixStore((state) => state.archives);
   const rootMixIds = useMixStore((state) => state.rootMixIds);
   const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
   const closeMix = useMixStore((state) => state.closeMix);
+  const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
 
   const loadPaletteFromMix = usePaletteStore((state) => state.loadPaletteFromMix);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
@@ -111,11 +170,9 @@ function DualMixPane({
   const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
-  const [selectedEntryId, setSelectedEntryId] = useState<number | null>(null);
+  const [selectedEntryIds, setSelectedEntryIds] = useState<number[]>([]);
+  const [anchorEntryId, setAnchorEntryId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<MixFilterKind>("all");
-  const [sortField, setSortField] = useState<ExplorerSortField>("name");
-  const [sortDirection, setSortDirection] = useState<ExplorerSortDirection>("asc");
   const [isBusyAction, setIsBusyAction] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -141,22 +198,22 @@ function DualMixPane({
     setPathInput(displayPath);
   }, [displayPath]);
 
-  /** Resets search and filter chips when switching the active archive in this pane. */
+  /** Resets search and selection when switching the active archive in this pane. */
   useEffect(() => {
     setSearchQuery("");
-    setActiveFilter("all");
-    setSelectedEntryId(null);
+    setSelectedEntryIds([]);
+    setAnchorEntryId(null);
   }, [activeArchive?.mixId]);
 
-  /** Switches the sort field or inverts direction when clicking the active sort criterion. */
-  function handleToggleSort(field: ExplorerSortField) {
-    if (sortField === field) {
-      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortField(field);
-    setSortDirection("asc");
-  }
+  /** Prunes stale selected IDs when entries are removed from the active archive. */
+  useEffect(() => {
+    if (!activeArchive) return;
+    const validIds = new Set(activeArchive.entries.map((entry) => entry.id));
+    setSelectedEntryIds((previous) => {
+      const next = previous.filter((id) => validIds.has(id));
+      return next.length === previous.length ? previous : next;
+    });
+  }, [activeArchive]);
 
   const filteredEntries = useMemo(() => {
     if (!activeArchive) return [];
@@ -164,7 +221,7 @@ function DualMixPane({
     const directionFactor = sortDirection === "asc" ? 1 : -1;
 
     return activeArchive.entries
-      .filter((entry) => matchesEntryFilter(entry, activeFilter, normalizedQuery))
+      .filter((entry) => matchesEntryFilter(entry, activeFilters, normalizedQuery))
       .sort((first, second) => {
         if (sortField === "name" && (first.kind === "mix") !== (second.kind === "mix"))
           return first.kind === "mix" ? -1 : 1;
@@ -182,7 +239,9 @@ function DualMixPane({
           comparison = firstName.localeCompare(secondName, undefined, { sensitivity: "base" });
         return comparison * directionFactor;
       });
-  }, [activeArchive, activeFilter, searchQuery, sortDirection, sortField]);
+  }, [activeArchive, activeFilters, searchQuery, sortDirection, sortField]);
+
+  const selectedEntryIdSet = useMemo(() => new Set(selectedEntryIds), [selectedEntryIds]);
 
   const parentNavigationLabel =
     localStack.length > 1 ? localStack[localStack.length - 2].name : originFolderPath;
@@ -368,6 +427,57 @@ function DualMixPane({
     );
   }
 
+  /** Handles single, `Ctrl+Click`, and `Shift+Click` selection across visible MIX entries. */
+  function handleRowClick(entry: MixEntryDto, event: React.MouseEvent<HTMLDivElement>) {
+    if (event.shiftKey && anchorEntryId !== null) {
+      const anchorIndex = filteredEntries.findIndex((item) => item.id === anchorEntryId);
+      const targetIndex = filteredEntries.findIndex((item) => item.id === entry.id);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        setSelectedEntryIds(filteredEntries.slice(start, end + 1).map((item) => item.id));
+        return;
+      }
+    }
+
+    if (event.ctrlKey || event.metaKey) {
+      setSelectedEntryIds((previous) =>
+        previous.includes(entry.id)
+          ? previous.filter((id) => id !== entry.id)
+          : [...previous, entry.id],
+      );
+      setAnchorEntryId(entry.id);
+      return;
+    }
+
+    setSelectedEntryIds([entry.id]);
+    setAnchorEntryId(entry.id);
+    if (activeArchive && (entry.kind === "shp" || entry.kind === "vxl"))
+      setDualPreviewAsset({
+        source: "mix",
+        kind: entry.kind,
+        mixId: activeArchive.mixId,
+        entryId: entry.id,
+        name: getEntryDisplayName(entry),
+        size: entry.size,
+      });
+    else setDualPreviewAsset(null);
+  }
+
+  /** Preserves multi-selection on right-click or selects the right-clicked entry alone. */
+  function handleContextMenuEntry(entry: MixEntryDto) {
+    if (selectedEntryIdSet.has(entry.id)) return;
+    setSelectedEntryIds([entry.id]);
+    setAnchorEntryId(entry.id);
+  }
+
+  /** Selects every visible entry in the active MIX archive (`Ctrl+A`). */
+  function handleSelectAll() {
+    const allIds = filteredEntries.map((entry) => entry.id);
+    setSelectedEntryIds(allIds);
+    setAnchorEntryId(allIds[0] ?? null);
+  }
+
   /** Prompts for a destination file path and extracts a single MIX entry to disk. */
   async function handleExtractEntry(entry: MixEntryDto) {
     if (!activeArchive) return;
@@ -394,10 +504,53 @@ function DualMixPane({
     }
   }
 
+  /** Prompts for a destination folder and extracts multiple selected MIX entries in one batch. */
+  async function handleExtractEntries(entriesToExtract: MixEntryDto[]) {
+    if (!activeArchive || entriesToExtract.length === 0) return;
+
+    const destinationDir = await openDirectoryDialog({
+      title: `Extrair ${entriesToExtract.length} arquivo(s) de ${activeArchive.name}`,
+      defaultPath: originFolderPath ?? gameDir ?? undefined,
+    });
+    if (!destinationDir) return;
+
+    setIsBusyAction(true);
+    try {
+      const extractedCount = await mixExtractEntries(
+        activeArchive.mixId,
+        entriesToExtract.map((entry) => entry.id),
+        destinationDir,
+      );
+      addLog(
+        "success",
+        "MIX",
+        `${extractedCount} arquivo(s) extraído(s) de "${activeArchive.name}" para "${destinationDir}".`,
+      );
+    } catch (error) {
+      addLog("error", "MIX", `Falha ao extrair arquivos: ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Validates editability and opens the delete confirmation modal for the selected MIX entries. */
+  function handleRequestDeleteEntries(entriesToDelete: MixEntryDto[]) {
+    if (!activeArchive || entriesToDelete.length === 0) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        `Não é possível excluir entradas diretamente do MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+      );
+      return;
+    }
+    onRequestDeleteEntries({ targetArchive: activeArchive, entries: entriesToDelete });
+  }
+
   /** Highlights the MIX pane when internal Windows files are dragged over it. */
   function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
     if (!activeArchive) return;
-    if (!event.dataTransfer.types.includes(EXPLORER_DND_MIME)) return;
+    if (!hasExplorerDragPayload(event.dataTransfer, "windows-files")) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     if (!isDragOver) setIsDragOver(true);
@@ -416,6 +569,7 @@ function DualMixPane({
     if (!activeArchive) return;
 
     const payload = parseExplorerDragPayload(event.dataTransfer);
+    endExplorerDrag();
     if (!payload || payload.source !== "windows-files") return;
 
     if (activeArchive.path === null) {
@@ -463,7 +617,7 @@ function DualMixPane({
           <button
             type="button"
             onClick={handleChooseFolder}
-            disabled={isBusyAction || isInserting}
+            disabled={isBusyAction || isMutatingArchive}
             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
@@ -474,7 +628,7 @@ function DualMixPane({
             <button
               type="button"
               onClick={() => onNavigateToWindowsFolder(gameDir)}
-              disabled={isBusyAction || isInserting}
+              disabled={isBusyAction || isMutatingArchive}
               title={`Ir para Pasta do TS (${gameDir})`}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
             >
@@ -486,62 +640,84 @@ function DualMixPane({
           <button
             type="button"
             onClick={handleOpenMixDialog}
-            disabled={isBusyAction || isInserting}
+            disabled={isBusyAction || isMutatingArchive}
             className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
           >
             <Archive className="h-3.5 w-3.5 text-sky-400" />
             <span>Abrir .mix</span>
           </button>
-
-          {activeArchive && (
-            <button
-              type="button"
-              onClick={handleRefreshArchive}
-              disabled={isBusyAction || isInserting}
-              title="Atualizar arquivo .mix"
-              aria-label="Atualizar arquivo .mix"
-              className="ml-auto rounded border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isBusyAction ? "animate-spin" : ""}`} />
-            </button>
-          )}
         </div>
 
-        {/* editable path bar - field */}
-        <div className="relative flex items-center">
-          <input
-            type="text"
-            value={pathInput}
-            onChange={(event) => setPathInput(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.currentTarget.blur();
-                void handleCommitPathInput();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                setPathInput(displayPath);
-                event.currentTarget.blur();
-              }
-            }}
-            onBlur={() => setPathInput(displayPath)}
-            placeholder="Digite ou cole o caminho de uma pasta ou .mix..."
-            title={displayPath || "Caminho do arquivo .mix ou pasta"}
-            aria-label="Caminho do arquivo .mix ou pasta"
-            className="w-full rounded border border-zinc-800/80 bg-zinc-900/60 py-1 pr-7 pl-2 font-mono text-[10px] text-zinc-300 placeholder-zinc-600 focus:border-amber-500 focus:bg-zinc-900 focus:text-zinc-100 focus:outline-none"
-          />
-          {hasPendingPathEdit && (
-            <button
-              type="button"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => void handleCommitPathInput()}
-              title="Navegar para este caminho (Enter)"
-              aria-label="Confirmar caminho"
-              className="absolute top-1/2 right-1 -translate-y-1/2 rounded bg-amber-500/20 p-0.5 text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
-            >
-              <CornerDownLeft className="h-3 w-3" />
-            </button>
-          )}
+        {/* editable path bar & browser navigation - field */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onGoBack}
+            disabled={!canGoBack || isBusyAction || isMutatingArchive}
+            title="Voltar"
+            aria-label="Voltar"
+            className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onGoForward}
+            disabled={!canGoForward || isBusyAction || isMutatingArchive}
+            title="Avançar"
+            aria-label="Avançar"
+            className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleRefreshArchive()}
+            disabled={!activeArchive || isBusyAction || isMutatingArchive}
+            title="Atualizar arquivo .mix"
+            aria-label="Atualizar arquivo .mix"
+            className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isBusyAction ? "animate-spin" : ""}`} />
+          </button>
+
+          <div className="relative flex flex-1 items-center">
+            <input
+              type="text"
+              value={pathInput}
+              onChange={(event) => setPathInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                  void handleCommitPathInput();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setPathInput(displayPath);
+                  event.currentTarget.blur();
+                }
+              }}
+              onBlur={() => setPathInput(displayPath)}
+              placeholder="Digite ou cole o caminho de uma pasta ou .mix..."
+              title={displayPath || "Caminho do arquivo .mix ou pasta"}
+              aria-label="Caminho do arquivo .mix ou pasta"
+              className="w-full rounded border border-zinc-800/80 bg-zinc-900/60 py-1 pr-7 pl-2 font-mono text-[10px] text-zinc-300 placeholder-zinc-600 focus:border-amber-500 focus:bg-zinc-900 focus:text-zinc-100 focus:outline-none"
+            />
+            {hasPendingPathEdit && (
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void handleCommitPathInput()}
+                title="Navegar para este caminho (Enter)"
+                aria-label="Confirmar caminho"
+                className="absolute top-1/2 right-1 -translate-y-1/2 rounded bg-amber-500/20 p-0.5 text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+              >
+                <CornerDownLeft className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* quick open mix switcher - field */}
@@ -618,12 +794,12 @@ function DualMixPane({
               {/* type filter chips - section */}
               <div className="flex flex-wrap items-center gap-1">
                 {MIX_FILTER_CHIPS.map((chip) => {
-                  const isActive = activeFilter === chip.id;
+                  const isActive = isFilterChipActive(activeFilters, chip.id);
                   return (
                     <button
                       key={chip.id}
                       type="button"
-                      onClick={() => setActiveFilter(chip.id)}
+                      onClick={() => onToggleFilter(chip.id)}
                       className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                         isActive
                           ? "bg-amber-500 text-zinc-950"
@@ -640,7 +816,7 @@ function DualMixPane({
               <ExplorerSortControl
                 sortField={sortField}
                 sortDirection={sortDirection}
-                onToggleSort={handleToggleSort}
+                onToggleSort={onToggleSort}
               />
             </div>
           </>
@@ -673,12 +849,17 @@ function DualMixPane({
         <MixEntryList
           mixId={activeArchive.mixId}
           entries={filteredEntries}
-          selectedEntryId={selectedEntryId}
+          selectedEntryIds={selectedEntryIdSet}
           parentArchiveName={parentNavigationLabel}
+          canDeleteEntries={activeArchive.path !== null}
           onNavigateUp={handleNavigateUp}
-          onSelectEntry={(entry) => setSelectedEntryId(entry.id)}
+          onRowClick={handleRowClick}
+          onContextMenuEntry={handleContextMenuEntry}
+          onSelectAll={handleSelectAll}
           onActivateEntry={handleActivateEntry}
           onExtractEntry={handleExtractEntry}
+          onExtractEntries={(batch) => void handleExtractEntries(batch)}
+          onDeleteEntries={handleRequestDeleteEntries}
         />
       )}
 
@@ -686,11 +867,12 @@ function DualMixPane({
       {activeArchive && (
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-[10px] text-zinc-500">
           <span className="flex items-center gap-1.5">
-            {(isBusyAction || isInserting) && (
+            {(isBusyAction || isMutatingArchive) && (
               <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
             )}
             <span>
               {filteredEntries.length} de {activeArchive.entries.length} entrada(s)
+              {selectedEntryIds.length > 0 ? ` · ${selectedEntryIds.length} selecionado(s)` : ""}
             </span>
           </span>
           {isDragOver && (
@@ -712,13 +894,14 @@ interface ExplorerPaneContainerProps {
   initialMode: DualPaneMode;
   initialWindowsPath: string | null;
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
+  onRequestDeleteEntries: (pending: PendingMixDelete) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
-  isInserting: boolean;
+  isMutatingArchive: boolean;
 }
 
 /**
- * Single side of the Dual Explorer with focus tracking, sidebar MIX assignment sync,
- * and seamless switching between Windows Folder and MIX Archive modes.
+ * Single side of the Dual Explorer with focus tracking, per-pane browser history (Back/Forward + mouse buttons),
+ * sidebar MIX assignment sync, and seamless switching between Windows Folder and MIX Archive modes.
  */
 function ExplorerPaneContainer({
   paneId,
@@ -726,8 +909,9 @@ function ExplorerPaneContainer({
   initialMode,
   initialWindowsPath,
   onRequestOverwrite,
+  onRequestDeleteEntries,
   onCommitInsert,
-  isInserting,
+  isMutatingArchive,
 }: ExplorerPaneContainerProps) {
   const archives = useMixStore((state) => state.archives);
   const openMixFile = useMixStore((state) => state.openMixFile);
@@ -735,6 +919,10 @@ function ExplorerPaneContainer({
   const setFocusedDualPane = useMixStore((state) => state.setFocusedDualPane);
   const assignMixToPane = useMixStore((state) => state.assignMixToPane);
   const paneAssignment = useMixStore((state) => state.dualPaneAssignments[paneId]);
+  const activeFilters = useMixStore((state) => state.dualPaneFilters[paneId]);
+  const toggleDualPaneFilter = useMixStore((state) => state.toggleDualPaneFilter);
+  const paneSort = useMixStore((state) => state.dualPaneSorts[paneId]);
+  const toggleDualPaneSort = useMixStore((state) => state.toggleDualPaneSort);
 
   const [mode, setMode] = useState<DualPaneMode>(initialMode);
   const [windowsPath, setWindowsPath] = useState<string | null>(initialWindowsPath);
@@ -754,8 +942,90 @@ function ExplorerPaneContainer({
     return getParentDirectoryPath(firstArchive?.path ?? null);
   });
 
+  const [history, setHistory] = useState<PaneHistoryState>(() => {
+    if (initialMode === "windows" && initialWindowsPath)
+      return {
+        entries: [{ mode: "windows", windowsPath: initialWindowsPath }],
+        index: 0,
+      };
+    if (initialMode === "mix") {
+      const { rootMixIds, archives: initialArchives } = useMixStore.getState();
+      const firstRootId = rootMixIds[0];
+      const firstArchive = firstRootId !== undefined ? initialArchives[firstRootId] : null;
+      if (firstArchive)
+        return {
+          entries: [
+            {
+              mode: "mix",
+              stack: [{ mixId: firstArchive.mixId, name: firstArchive.name }],
+              originFolderPath: getParentDirectoryPath(firstArchive.path),
+            },
+          ],
+          index: 0,
+        };
+    }
+    return { entries: [], index: -1 };
+  });
+
   const lastProcessedSeqRef = useRef<number>(0);
+  const pendingRestoredWindowsPathRef = useRef<string | null>(null);
   const isFocused = focusedDualPane === paneId;
+
+  /** Appends a new location to the pane's browser history, discarding forward entries and consecutive duplicates. */
+  const pushHistory = useCallback((entry: PaneHistoryEntry) => {
+    setHistory((previous) => {
+      const current = previous.index >= 0 ? previous.entries[previous.index] : undefined;
+      if (current && areHistoryEntriesEqual(current, entry)) return previous;
+      const truncated = previous.entries.slice(0, previous.index + 1);
+      return {
+        entries: [...truncated, entry],
+        index: truncated.length,
+      };
+    });
+  }, []);
+
+  /** Restores a history snapshot without recording it as a new navigation step. */
+  const applyHistoryEntry = useCallback(
+    (entry: PaneHistoryEntry) => {
+      if (entry.mode === "windows") {
+        pendingRestoredWindowsPathRef.current = entry.windowsPath.toLowerCase();
+        setWindowsPath(entry.windowsPath);
+        setMode("windows");
+        return;
+      }
+
+      const rootId = entry.stack[0]?.mixId;
+      if (rootId === undefined || !useMixStore.getState().archives[rootId]) return;
+      pendingRestoredWindowsPathRef.current = null;
+      setLocalStack(entry.stack);
+      setOriginFolderPath(entry.originFolderPath);
+      setMode("mix");
+    },
+    [],
+  );
+
+  const canGoBack = history.index > 0;
+  const canGoForward = history.index >= 0 && history.index < history.entries.length - 1;
+
+  /** Steps one entry backward in this pane's navigation history. */
+  const handleGoBack = useCallback(() => {
+    if (history.index <= 0) return;
+    const nextIndex = history.index - 1;
+    const targetEntry = history.entries[nextIndex];
+    if (!targetEntry) return;
+    setHistory((previous) => ({ ...previous, index: nextIndex }));
+    applyHistoryEntry(targetEntry);
+  }, [applyHistoryEntry, history.entries, history.index]);
+
+  /** Steps one entry forward in this pane's navigation history. */
+  const handleGoForward = useCallback(() => {
+    if (history.index < 0 || history.index >= history.entries.length - 1) return;
+    const nextIndex = history.index + 1;
+    const targetEntry = history.entries[nextIndex];
+    if (!targetEntry) return;
+    setHistory((previous) => ({ ...previous, index: nextIndex }));
+    applyHistoryEntry(targetEntry);
+  }, [applyHistoryEntry, history.entries, history.index]);
 
   /** Applies sidebar MIX selections exclusively to this pane when its assignment sequence advances. */
   useEffect(() => {
@@ -764,10 +1034,13 @@ function ExplorerPaneContainer({
     if (!assignedArchive) return;
 
     lastProcessedSeqRef.current = paneAssignment.seq;
+    const nextStack = [{ mixId: assignedArchive.mixId, name: assignedArchive.name }];
+    const nextOrigin = getParentDirectoryPath(assignedArchive.path);
     setMode("mix");
-    setLocalStack([{ mixId: assignedArchive.mixId, name: assignedArchive.name }]);
-    setOriginFolderPath(getParentDirectoryPath(assignedArchive.path));
-  }, [archives, paneAssignment]);
+    setLocalStack(nextStack);
+    setOriginFolderPath(nextOrigin);
+    pushHistory({ mode: "mix", stack: nextStack, originFolderPath: nextOrigin });
+  }, [archives, paneAssignment, pushHistory]);
 
   /** Clears the local MIX stack when its root archive has been closed elsewhere. */
   useEffect(() => {
@@ -778,17 +1051,47 @@ function ExplorerPaneContainer({
     }
   }, [archives, localStack]);
 
+  /** Updates the local nested MIX stack and records the new depth in browser history. */
+  const handleChangeStack = useCallback(
+    (updater: (stack: MixBreadcrumbItem[]) => MixBreadcrumbItem[]) => {
+      setLocalStack((previous) => {
+        const nextStack = updater(previous);
+        if (nextStack.length > 0)
+          pushHistory({ mode: "mix", stack: nextStack, originFolderPath });
+        return nextStack;
+      });
+    },
+    [originFolderPath, pushHistory],
+  );
+
+  /** Records host folder navigations in browser history unless triggered by Back/Forward restoration. */
+  const handleWindowsPathChange = useCallback(
+    (nextPath: string) => {
+      setWindowsPath(nextPath);
+      if (pendingRestoredWindowsPathRef.current === nextPath.toLowerCase()) {
+        pendingRestoredWindowsPathRef.current = null;
+        return;
+      }
+      pendingRestoredWindowsPathRef.current = null;
+      pushHistory({ mode: "windows", windowsPath: nextPath });
+    },
+    [pushHistory],
+  );
+
   /** Opens a `.mix` archive from disk directly inside this pane and records its host folder. */
   const handleOpenMixInPane = useCallback(
     async (mixPath: string) => {
       const opened = await openMixFile(mixPath);
       if (!opened) return;
-      setLocalStack([{ mixId: opened.mixId, name: opened.name }]);
-      setOriginFolderPath(getParentDirectoryPath(opened.path ?? mixPath) ?? windowsPath);
+      const nextStack = [{ mixId: opened.mixId, name: opened.name }];
+      const nextOrigin = getParentDirectoryPath(opened.path ?? mixPath) ?? windowsPath;
+      setLocalStack(nextStack);
+      setOriginFolderPath(nextOrigin);
       setMode("mix");
       assignMixToPane(paneId, opened.mixId);
+      pushHistory({ mode: "mix", stack: nextStack, originFolderPath: nextOrigin });
     },
-    [assignMixToPane, openMixFile, paneId, windowsPath],
+    [assignMixToPane, openMixFile, paneId, pushHistory, windowsPath],
   );
 
   /** Switches this pane to an already-open root MIX archive from the dropdown selector. */
@@ -796,28 +1099,62 @@ function ExplorerPaneContainer({
     (mixId: number) => {
       const archive = archives[mixId];
       if (!archive) return;
-      setLocalStack([{ mixId: archive.mixId, name: archive.name }]);
-      setOriginFolderPath(getParentDirectoryPath(archive.path));
+      const nextStack = [{ mixId: archive.mixId, name: archive.name }];
+      const nextOrigin = getParentDirectoryPath(archive.path);
+      setLocalStack(nextStack);
+      setOriginFolderPath(nextOrigin);
       assignMixToPane(paneId, archive.mixId);
+      pushHistory({ mode: "mix", stack: nextStack, originFolderPath: nextOrigin });
     },
-    [archives, assignMixToPane, paneId],
+    [archives, assignMixToPane, paneId, pushHistory],
   );
 
   /** Switches this pane to Windows folder mode at the target host directory. */
-  const handleNavigateToWindowsFolder = useCallback((folderPath: string) => {
-    setWindowsPath(folderPath);
-    setMode("windows");
-  }, []);
+  const handleNavigateToWindowsFolder = useCallback(
+    (folderPath: string) => {
+      setWindowsPath(folderPath);
+      setMode("windows");
+      pushHistory({ mode: "windows", windowsPath: folderPath });
+    },
+    [pushHistory],
+  );
+
+  /** Switches pane mode explicitly via the header toggle and pushes the active target to history. */
+  function handleSwitchMode(nextMode: DualPaneMode) {
+    setMode(nextMode);
+    if (nextMode === "windows" && windowsPath)
+      pushHistory({ mode: "windows", windowsPath });
+    else if (nextMode === "mix" && localStack.length > 0)
+      pushHistory({ mode: "mix", stack: localStack, originFolderPath });
+  }
 
   /** Marks this pane as the focused Dual Explorer target for sidebar MIX selections. */
   function handleFocusPane() {
     if (!isFocused) setFocusedDualPane(paneId);
   }
 
+  /** Prevents WebView2 default browser navigation when pressing side mouse buttons over this pane. */
+  function handleMouseDown(event: React.MouseEvent<HTMLDivElement>) {
+    if (event.button === 3 || event.button === 4) event.preventDefault();
+  }
+
+  /** Maps side mouse buttons (`3` = Back, `4` = Forward) to this pane's independent navigation history. */
+  function handleMouseUp(event: React.MouseEvent<HTMLDivElement>) {
+    if (event.button === 3) {
+      event.preventDefault();
+      handleGoBack();
+    } else if (event.button === 4) {
+      event.preventDefault();
+      handleGoForward();
+    }
+  }
+
   return (
     <div
       onMouseDownCapture={handleFocusPane}
       onFocusCapture={handleFocusPane}
+      onMouseDown={handleMouseDown}
+      onMouseUp={handleMouseUp}
       className={`flex h-full flex-col border-t-2 bg-zinc-950 transition-colors ${
         isFocused ? "border-amber-400" : "border-transparent"
       }`}
@@ -849,7 +1186,7 @@ function ExplorerPaneContainer({
         >
           <button
             type="button"
-            onClick={() => setMode("windows")}
+            onClick={() => handleSwitchMode("windows")}
             aria-pressed={mode === "windows"}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
               mode === "windows"
@@ -862,7 +1199,7 @@ function ExplorerPaneContainer({
           </button>
           <button
             type="button"
-            onClick={() => setMode("mix")}
+            onClick={() => handleSwitchMode("mix")}
             aria-pressed={mode === "mix"}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
               mode === "mix"
@@ -881,21 +1218,40 @@ function ExplorerPaneContainer({
         {mode === "windows" ? (
           <WindowsFolderPane
             initialPath={windowsPath}
-            onPathChange={setWindowsPath}
+            onPathChange={handleWindowsPathChange}
             onOpenMixInPane={handleOpenMixInPane}
-            onSwitchToMixMode={() => setMode("mix")}
+            onSwitchToMixMode={() => handleSwitchMode("mix")}
+            activeFilters={activeFilters}
+            onToggleFilter={(chip) => toggleDualPaneFilter(paneId, chip)}
+            sortField={paneSort.field}
+            sortDirection={paneSort.direction}
+            onToggleSort={(field) => toggleDualPaneSort(paneId, field)}
+            canGoBack={canGoBack}
+            canGoForward={canGoForward}
+            onGoBack={handleGoBack}
+            onGoForward={handleGoForward}
           />
         ) : (
           <DualMixPane
             localStack={localStack}
             originFolderPath={originFolderPath}
-            onChangeStack={setLocalStack}
+            activeFilters={activeFilters}
+            onToggleFilter={(chip) => toggleDualPaneFilter(paneId, chip)}
+            sortField={paneSort.field}
+            sortDirection={paneSort.direction}
+            onToggleSort={(field) => toggleDualPaneSort(paneId, field)}
+            canGoBack={canGoBack}
+            canGoForward={canGoForward}
+            onGoBack={handleGoBack}
+            onGoForward={handleGoForward}
+            onChangeStack={handleChangeStack}
             onSelectRootMix={handleSelectRootMix}
             onOpenMixPath={handleOpenMixInPane}
             onNavigateToWindowsFolder={handleNavigateToWindowsFolder}
             onRequestOverwrite={onRequestOverwrite}
+            onRequestDeleteEntries={onRequestDeleteEntries}
             onCommitInsert={onCommitInsert}
-            isInserting={isInserting}
+            isMutatingArchive={isMutatingArchive}
           />
         )}
       </div>
@@ -906,9 +1262,9 @@ function ExplorerPaneContainer({
 /**
  * XCC Mixer-style dual-pane explorer tab rendered in the central workbench area.
  * - Splits into two resizable panes (`50%` / `50%`), each independently switching between
- *   a host Windows folder and an open `.mix` archive.
- * - Supports bidirectional Drag & Drop: Windows → MIX inserts atomically with overwrite confirmation,
- *   and MIX → Windows extracts directly to the browsed folder.
+ *   a host Windows folder and an open `.mix` archive with per-pane Back/Forward history.
+ * - Supports bidirectional batch Drag & Drop, multi-select deletion with confirmation,
+ *   and persisted filter/sort preferences per pane.
  */
 export function DualExplorerView() {
   const gameDir = useGameStore((state) => state.gameDir);
@@ -916,11 +1272,12 @@ export function DualExplorerView() {
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingMixOverwrite | null>(null);
-  const [isInserting, setIsInserting] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingMixDelete | null>(null);
+  const [isMutatingArchive, setIsMutatingArchive] = useState(false);
 
   /** Executes atomic `mix_insert_files` and refreshes the shared MIX store state. */
   async function handleCommitInsert(targetArchive: MixInfoDto, files: WindowsDraggedFile[]) {
-    setIsInserting(true);
+    setIsMutatingArchive(true);
     try {
       const updatedArchive = await mixInsertFiles(
         targetArchive.mixId,
@@ -947,7 +1304,40 @@ export function DualExplorerView() {
         `Falha ao inserir arquivos em "${targetArchive.name}": ${String(error)}`,
       );
     } finally {
-      setIsInserting(false);
+      setIsMutatingArchive(false);
+    }
+  }
+
+  /** Executes atomic `mix_delete_entries` and refreshes the shared MIX store state. */
+  async function handleCommitDelete(targetArchive: MixInfoDto, entries: MixEntryDto[]) {
+    setIsMutatingArchive(true);
+    try {
+      const updatedArchive = await mixDeleteEntries(
+        targetArchive.mixId,
+        entries.map((entry) => entry.id),
+      );
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      addLog(
+        "success",
+        "MIX",
+        `${entries.length} entrada(s) removida(s) de "${updatedArchive.name}" (${updatedArchive.entries.length} entradas restantes).`,
+      );
+      if (targetArchive.isEncrypted) {
+        addLog(
+          "warning",
+          "MIX",
+          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+        );
+      }
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        `Falha ao excluir entradas de "${targetArchive.name}": ${String(error)}`,
+      );
+    } finally {
+      setIsMutatingArchive(false);
     }
   }
 
@@ -962,8 +1352,9 @@ export function DualExplorerView() {
             initialMode="windows"
             initialWindowsPath={gameDir}
             onRequestOverwrite={setPendingOverwrite}
+            onRequestDeleteEntries={setPendingDelete}
             onCommitInsert={handleCommitInsert}
-            isInserting={isInserting}
+            isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
 
@@ -977,8 +1368,9 @@ export function DualExplorerView() {
             initialMode="mix"
             initialWindowsPath={gameDir}
             onRequestOverwrite={setPendingOverwrite}
+            onRequestDeleteEntries={setPendingDelete}
             onCommitInsert={handleCommitInsert}
-            isInserting={isInserting}
+            isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
       </ResizablePanelGroup>
@@ -1033,6 +1425,63 @@ export function DualExplorerView() {
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
               >
                 Substituir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* delete mix entries confirmation modal - component */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dual-explorer-delete-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-400" />
+              <h2
+                id="dual-explorer-delete-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                Excluir {pendingDelete.entries.length} entrada(s) de{" "}
+                {pendingDelete.targetArchive.name}?
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>
+                As seguintes entradas serão removidas permanentemente do arquivo .mix:
+              </p>
+              <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-red-300">
+                {pendingDelete.entries.map((entry) => (
+                  <li key={entry.id} className="truncate">
+                    {getEntryDisplayName(entry)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingDelete;
+                  setPendingDelete(null);
+                  void handleCommitDelete(pending.targetArchive, pending.entries);
+                }}
+                className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+              >
+                Excluir
               </button>
             </div>
           </div>

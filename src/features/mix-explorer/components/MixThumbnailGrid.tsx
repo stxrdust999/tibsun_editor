@@ -25,7 +25,11 @@ import {
 } from "../utils/mixHelpers";
 import { fetchShpThumbnailCached, getCachedShpThumbnail } from "../utils/thumbnailCache";
 import { MixEntryIcon } from "./MixEntryIcon";
-import { EXPLORER_DND_MIME, type ExplorerDragPayload } from "./WindowsFolderPane";
+import {
+  endExplorerDrag,
+  type ExplorerDragPayload,
+  startExplorerDrag,
+} from "./WindowsFolderPane";
 
 interface MixThumbnailGridProps {
   mixId: number;
@@ -174,8 +178,7 @@ function MixThumbnailCard({
       entryId: entry.id,
       name: getSuggestedExtractFilename(entry),
     };
-    event.dataTransfer.setData(EXPLORER_DND_MIME, JSON.stringify(payload));
-    event.dataTransfer.effectAllowed = "copy";
+    startExplorerDrag(payload, event.dataTransfer);
   }
 
   const hasValidBitmap =
@@ -193,6 +196,7 @@ function MixThumbnailCard({
           aria-selected={isSelected}
           draggable
           onDragStart={handleDragStart}
+          onDragEnd={endExplorerDrag}
           onClick={() => onSelectEntry(entry)}
           onDoubleClick={() => onActivateEntry(entry)}
           onContextMenu={() => onSelectEntry(entry)}
