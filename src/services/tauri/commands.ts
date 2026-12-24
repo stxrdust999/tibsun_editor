@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   DetectedGameInstallDto,
   DialogFileFilter,
+  DirectoryListingDto,
   GameStatusDto,
   HvaMatrix3x4,
   IniDiagnosticDto,
@@ -150,6 +151,18 @@ export async function mixReadEntryBytes(mixId: number, entryId: number): Promise
     entryId,
   });
   return toUint8Array(payload);
+}
+
+/** Atomically inserts or replaces disk files inside a loaded `.mix` archive and returns its updated metadata. */
+export async function mixInsertFiles(mixId: number, filePaths: string[]): Promise<MixInfoDto> {
+  return invoke<MixInfoDto>("mix_insert_files", { mixId, filePaths });
+}
+
+/* ---------------------------- FILESYSTEM IPC ----------------------------- */
+
+/** Lists subdirectories and files inside a host filesystem path for the Explorer pane. */
+export async function fsListDirectory(path: string): Promise<DirectoryListingDto> {
+  return invoke<DirectoryListingDto>("fs_list_directory", { path });
 }
 
 /* ------------------------------ PALETTE IPC ------------------------------ */

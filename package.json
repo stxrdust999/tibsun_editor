@@ -10,6 +10,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "@codemirror/commands": "^6.11.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/lint": "^6.9.8",
@@ -21,9 +22,12 @@
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "@types/three": "^0.188.0",
+    "clsx": "^2.1.1",
     "lucide-react": "^1.96.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-resizable-panels": "^4.28.0",
+    "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
     "three": "^0.188.0",
     "zustand": "^5.1.1"

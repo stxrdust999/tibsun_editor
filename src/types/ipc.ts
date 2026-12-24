@@ -12,6 +12,25 @@ export type MixEntryKind =
   | "tmp"
   | "other";
 
+/** Asset or directory category inferred from a filesystem entry. */
+export type FsEntryKind = MixEntryKind | "dir";
+
+/** Metadata for a single file or subdirectory returned by `fs_list_directory`. */
+export interface FsEntryDto {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+  kind: FsEntryKind;
+}
+
+/** Directory listing payload returned by `fs_list_directory`. */
+export interface DirectoryListingDto {
+  currentPath: string;
+  parentPath: string | null;
+  entries: FsEntryDto[];
+}
+
 /** Metadata for a single file entry inside a MIX archive. */
 export interface MixEntryDto {
   /** Unsigned 32-bit Westwood hash ID of the entry. */
@@ -112,7 +131,7 @@ export interface RemapPreset {
 export interface TabItem {
   id: string;
   title: string;
-  kind: "welcome" | "shp" | "ini" | "vxl" | "tmp";
+  kind: "welcome" | "shp" | "ini" | "vxl" | "tmp" | "dual-explorer";
   shpId?: number;
   iniId?: number;
   vxlId?: number;
