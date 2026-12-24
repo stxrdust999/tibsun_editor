@@ -1,4 +1,4 @@
-import { FileCode2, FileImage, Home, Search, X } from "lucide-react";
+import { Box, FileCode2, FileImage, Home, Map, Search, X } from "lucide-react";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 
 /**
@@ -48,6 +48,10 @@ export function TabBar() {
                 <Home className="h-3.5 w-3.5 shrink-0 text-amber-400" />
               ) : tab.kind === "ini" ? (
                 <FileCode2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              ) : tab.kind === "vxl" ? (
+                <Box className="h-3.5 w-3.5 shrink-0 text-violet-400" />
+              ) : tab.kind === "tmp" ? (
+                <Map className="h-3.5 w-3.5 shrink-0 text-teal-400" />
               ) : (
                 <FileImage className="h-3.5 w-3.5 shrink-0 text-sky-400" />
               )}

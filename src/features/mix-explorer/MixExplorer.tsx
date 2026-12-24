@@ -24,6 +24,8 @@ import {
   openFileDialog,
   saveFileDialog,
   shpOpenFromMix,
+  tmpOpenFromMix,
+  vxlOpenFromMix,
 } from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
@@ -72,6 +74,8 @@ export function MixExplorer() {
 
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -192,6 +196,44 @@ export function MixExplorer() {
       return;
     }
 
+    if (entry.kind === "vxl") {
+      setIsBusyAction(true);
+      try {
+        const vxlInfo = await vxlOpenFromMix(activeArchive.mixId, entry.id);
+        await applyAutoPalette(vxlInfo.name, 0, 0);
+        openVxlTab(vxlInfo, { mixId: activeArchive.mixId, entryId: entry.id });
+        addLog(
+          "success",
+          "VXL",
+          `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)${vxlInfo.hasHva ? `, HVA ${vxlInfo.hvaFrameCount} frame(s)` : ""}).`,
+        );
+      } catch (error) {
+        addLog("error", "VXL", `Falha ao abrir VXL do MIX: ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    if (entry.kind === "tmp") {
+      setIsBusyAction(true);
+      try {
+        const tmpInfo = await tmpOpenFromMix(activeArchive.mixId, entry.id);
+        await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+        openTmpTab(tmpInfo, { mixId: activeArchive.mixId, entryId: entry.id });
+        addLog(
+          "success",
+          "TMP",
+          `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+        );
+      } catch (error) {
+        addLog("error", "TMP", `Falha ao abrir TMP do MIX: ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
     if (entry.kind === "pal") {
       await loadPaletteFromMix(activeArchive.mixId, entry.id);
       return;
@@ -261,6 +303,8 @@ export function MixExplorer() {
     activeSelectedEntry !== null &&
     (activeSelectedEntry.kind === "shp" ||
       activeSelectedEntry.kind === "ini" ||
+      activeSelectedEntry.kind === "vxl" ||
+      activeSelectedEntry.kind === "tmp" ||
       activeSelectedEntry.kind === "pal" ||
       activeSelectedEntry.kind === "mix");
 

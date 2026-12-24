@@ -2,6 +2,8 @@ import { useEffect, useRef } from "react";
 import { IniEditor } from "../../features/ini-editor/IniEditor";
 import { MixExplorer } from "../../features/mix-explorer/MixExplorer";
 import { ShpStudio } from "../../features/shp-studio/ShpStudio";
+import { TmpViewer } from "../../features/tmp-viewer/TmpViewer";
+import { VxlStudio } from "../../features/vxl-studio/VxlStudio";
 import { useGameStore } from "../../stores/useGameStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -141,6 +143,10 @@ export function WorkbenchLayout() {
               <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />
             ) : activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined ? (
               <IniEditor key={`ini-${activeTab.iniId}`} iniId={activeTab.iniId} />
+            ) : activeTab && activeTab.kind === "vxl" && activeTab.vxlId !== undefined ? (
+              <VxlStudio key={`vxl-${activeTab.vxlId}`} vxlId={activeTab.vxlId} />
+            ) : activeTab && activeTab.kind === "tmp" && activeTab.tmpId !== undefined ? (
+              <TmpViewer key={`tmp-${activeTab.tmpId}`} tmpId={activeTab.tmpId} />
             ) : (
               <WelcomeView />
             )}

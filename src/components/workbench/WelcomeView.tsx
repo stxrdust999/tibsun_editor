@@ -1,13 +1,17 @@
 import {
+  Box,
+  Boxes,
   FileCode2,
   FileImage,
   FilePlus2,
   FolderArchive,
   ImagePlus,
   Layers,
+  Map,
   Palette,
   Search,
   Sparkles,
+  Upload,
 } from "lucide-react";
 import {
   iniOpenFile,
@@ -15,6 +19,10 @@ import {
   shpCreateNew,
   shpImportPng,
   shpOpenFile,
+  tmpOpenFile,
+  vxlCreateNew,
+  vxlImportExternal,
+  vxlOpenFile,
 } from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
@@ -27,6 +35,8 @@ import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 export function WelcomeView() {
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
@@ -137,6 +147,85 @@ export function WelcomeView() {
     }
   };
 
+  const handleCreateVxl = async () => {
+    if (activePaletteId === null) {
+      addLog("warning", "VXL", "Carregue uma paleta antes de criar um modelo VXL.");
+      return;
+    }
+
+    try {
+      const vxlInfo = await vxlCreateNew("unidade_3d.vxl", 24, 24, 16, activePaletteId);
+      openVxlTab(vxlInfo);
+      addLog("success", "VXL", `Novo VXL "${vxlInfo.name}" criado (24×24×16).`);
+    } catch (error) {
+      addLog("error", "VXL", `Erro ao criar VXL: ${String(error)}`);
+    }
+  };
+
+  const handleOpenVxl = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir arquivo VXL",
+        filters: [{ name: "Tiberian Sun VXL", extensions: ["vxl"] }],
+      });
+      if (typeof selected !== "string") return;
+      const vxlInfo = await vxlOpenFile(selected);
+      await applyAutoPalette(vxlInfo.name, 0, 0);
+      openVxlTab(vxlInfo);
+      addLog(
+        "success",
+        "VXL",
+        `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)).`,
+      );
+    } catch (error) {
+      addLog("error", "VXL", `Erro ao abrir arquivo VXL: ${String(error)}`);
+    }
+  };
+
+  const handleImportExternalVxl = async () => {
+    if (activePaletteId === null) {
+      addLog("warning", "VXL", "Carregue uma paleta antes de importar modelos .vox/.obj.");
+      return;
+    }
+
+    try {
+      const selected = await openFileDialog({
+        title: "Importar MagicaVoxel (.vox) ou Wavefront (.obj)",
+        filters: [{ name: "Modelos 3D (.vox / .obj)", extensions: ["vox", "obj"] }],
+      });
+      if (typeof selected !== "string") return;
+      const vxlInfo = await vxlImportExternal(selected, activePaletteId, 48);
+      openVxlTab(vxlInfo);
+      addLog(
+        "success",
+        "VXL",
+        `Modelo "${vxlInfo.name}" importado (${vxlInfo.sections.length} seção(ões)).`,
+      );
+    } catch (error) {
+      addLog("error", "VXL", `Erro ao importar .vox/.obj: ${String(error)}`);
+    }
+  };
+
+  const handleOpenTmp = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir arquivo TMP",
+        filters: [{ name: "Tiberian Sun TMP", extensions: ["tmp", "tem", "sno"] }],
+      });
+      if (typeof selected !== "string") return;
+      const tmpInfo = await tmpOpenFile(selected);
+      await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+      openTmpTab(tmpInfo);
+      addLog(
+        "success",
+        "TMP",
+        `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+      );
+    } catch (error) {
+      addLog("error", "TMP", `Erro ao abrir arquivo TMP: ${String(error)}`);
+    }
+  };
+
   return (
     <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-zinc-900/95 p-8 text-zinc-200">
       <div className="w-full max-w-2xl space-y-8">
@@ -150,8 +239,8 @@ export function WelcomeView() {
               TibSun Editor
             </h1>
             <p className="text-xs text-zinc-400">
-              Workbench nativo para assets MIX, SHP, Paletas e Cameos de Command &amp; Conquer:
-              Tiberian Sun / Firestorm
+              Workbench nativo para assets MIX, SHP, VXL/HVA, TMP, INI e Paletas de Command &amp;
+              Conquer: Tiberian Sun / Firestorm
             </p>
           </div>
         </div>
@@ -238,6 +327,62 @@ export function WelcomeView() {
               <div className="text-sm font-medium text-zinc-100">Importar PNGs → .shp</div>
               <p className="mt-0.5 text-xs text-zinc-400">
                 Quantize sequências PNG para a paleta ativa preservando transparência e remap.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCreateVxl()}
+            className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-left transition-colors hover:border-violet-500/50 hover:bg-zinc-950"
+          >
+            <Boxes className="mt-0.5 h-5 w-5 shrink-0 text-violet-400" />
+            <div>
+              <div className="text-sm font-medium text-zinc-100">Novo VXL (3D)</div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Construa unidades 3D bloco a bloco sobre fundação grid com simetria e normais TS.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleOpenVxl()}
+            className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-left transition-colors hover:border-violet-500/50 hover:bg-zinc-950"
+          >
+            <Box className="mt-0.5 h-5 w-5 shrink-0 text-violet-300" />
+            <div>
+              <div className="text-sm font-medium text-zinc-100">Abrir .vxl</div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Inspecione e edite modelos voxel 3D com animações .hva e remap de facção ao vivo.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleImportExternalVxl()}
+            className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-left transition-colors hover:border-fuchsia-500/50 hover:bg-zinc-950"
+          >
+            <Upload className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-400" />
+            <div>
+              <div className="text-sm font-medium text-zinc-100">Importar .vox / .obj</div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Converta modelos MagicaVoxel (.vox) ou malhas .obj para VXL quantizado no TS.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleOpenTmp()}
+            className="flex items-start gap-3 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3.5 text-left transition-colors hover:border-teal-500/50 hover:bg-zinc-950"
+          >
+            <Map className="mt-0.5 h-5 w-5 shrink-0 text-teal-400" />
+            <div>
+              <div className="text-sm font-medium text-zinc-100">Abrir .tmp</div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Visualize tiles isométricos 48×24 com ExtraData, Z-Buffer e cores de radar.
               </p>
             </div>
           </button>

@@ -5,6 +5,7 @@ import {
   iniValidate,
   saveFileDialog,
   vfsOpenAssetAsShp,
+  vfsOpenAssetAsVxl,
 } from "../../services/tauri/commands";
 import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
@@ -39,6 +40,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
     (state) => state.tabs.find((tab) => tab.iniId === iniId)?.dirty ?? false,
   );
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
   const updateIniDocument = useWorkbenchStore((state) => state.updateIniDocument);
   const updateIniPath = useWorkbenchStore((state) => state.updateIniPath);
   const setIniTabDirty = useWorkbenchStore((state) => state.setIniTabDirty);
@@ -196,7 +198,10 @@ export function IniEditor({ iniId }: IniEditorProps) {
     }
   }, [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, updateIniPath]);
 
-  /** Opens a SHP sprite referenced by `Image=`/`Cameo=`/`ActiveAnim*=` directly in `ShpStudio`. */
+  /**
+   * Opens a SHP sprite (or fallback VXL voxel model when `Voxel=yes` / SHP missing)
+   * referenced by `Image=`/`Cameo=`/`ActiveAnim*=` via `Ctrl+Click`.
+   */
   const handleOpenAsset = useCallback(
     async (assetName: string): Promise<void> => {
       try {
@@ -204,6 +209,16 @@ export function IniEditor({ iniId }: IniEditorProps) {
         openShpTab(shpInfo);
         await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
         addLog("info", "INI", `Asset "${shpInfo.name}" aberto via Ctrl+Click.`);
+        return;
+      } catch {
+        // Fallback to VXL resolution for voxel units (`Voxel=yes`).
+      }
+
+      try {
+        const vxlInfo = await vfsOpenAssetAsVxl(assetName);
+        await applyAutoPalette(vxlInfo.name, 0, 0);
+        openVxlTab(vxlInfo);
+        addLog("info", "INI", `Modelo 3D "${vxlInfo.name}" aberto via Ctrl+Click.`);
       } catch (error) {
         addLog(
           "warning",
@@ -212,7 +227,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
         );
       }
     },
-    [addLog, applyAutoPalette, openShpTab],
+    [addLog, applyAutoPalette, openShpTab, openVxlTab],
   );
 
   const handleJumpToSection = useCallback(

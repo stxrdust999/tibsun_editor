@@ -3,6 +3,7 @@ import type {
   DetectedGameInstallDto,
   DialogFileFilter,
   GameStatusDto,
+  HvaMatrix3x4,
   IniDiagnosticDto,
   IniInfoDto,
   IniSectionDto,
@@ -15,6 +16,11 @@ import type {
   ShpFrameOp,
   ShpInfoDto,
   ShpThumbnailResult,
+  TmpInfoDto,
+  TmpRenderResult,
+  VxlEditOp,
+  VxlInfoDto,
+  VxlSectionMetaDto,
 } from "../../types/ipc";
 
 /** Converts a Tauri binary IPC response (`ArrayBuffer` or `number[]`) into a `Uint8Array`. */
@@ -321,6 +327,11 @@ export async function vfsOpenAssetAsIni(assetName: string): Promise<IniInfoDto> 
   return invoke<IniInfoDto>("vfs_open_asset_as_ini", { assetName });
 }
 
+/** Resolves a VXL asset (and matching `.hva` when present) from the game VFS or open MIX archives. */
+export async function vfsOpenAssetAsVxl(assetName: string): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vfs_open_asset_as_vxl", { assetName });
+}
+
 /* -------------------------------- INI IPC -------------------------------- */
 
 /** Opens a standalone `.ini` file from disk and parses its sections. */
@@ -354,4 +365,133 @@ export async function iniClose(iniId: number): Promise<void> {
 /** Runs cross-file INI validation (including VFS asset checks and Frame Budget) for an open INI document. */
 export async function iniValidate(iniId: number): Promise<IniDiagnosticDto[]> {
   return invoke<IniDiagnosticDto[]>("ini_validate", { iniId });
+}
+
+/* ------------------------------ VXL / HVA IPC ---------------------------- */
+
+/** Opens a standalone `.vxl` file from disk and auto-loads a sibling `.hva` animation if present. */
+export async function vxlOpenFile(path: string): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vxl_open_file", { path });
+}
+
+/** Opens a `.vxl` entry directly from an open MIX archive and auto-loads its `.hva` if available. */
+export async function vxlOpenFromMix(mixId: number, entryId: number): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vxl_open_from_mix", { mixId, entryId });
+}
+
+/** Creates a blank in-memory VXL model with the requested grid dimensions and palette. */
+export async function vxlCreateNew(
+  name: string,
+  cx: number,
+  cy: number,
+  cz: number,
+  palId: number,
+): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vxl_create_new", { name, cx, cy, cz, palId });
+}
+
+/** Closes and releases an open VXL document from backend memory. */
+export async function vxlClose(vxlId: number): Promise<void> {
+  await invoke<void>("vxl_close", { vxlId });
+}
+
+/**
+ * Fetches packed voxel tuples for a VXL section over binary IPC:
+ * 5 bytes per voxel `[x, y, z, color, normal]`.
+ */
+export async function vxlGetSectionVoxels(
+  vxlId: number,
+  sectionIndex: number,
+): Promise<Uint8Array> {
+  const payload = await invoke<ArrayBuffer | number[]>("vxl_get_section_voxels", {
+    vxlId,
+    sectionIndex,
+  });
+  return toUint8Array(payload);
+}
+
+/** Fetches the `3×4` transformation matrices for all sections at a specific HVA animation frame. */
+export async function vxlGetHvaFrame(
+  vxlId: number,
+  frameIndex: number,
+): Promise<HvaMatrix3x4[]> {
+  return invoke<HvaMatrix3x4[]>("vxl_get_hva_frame", { vxlId, frameIndex });
+}
+
+/** Applies a batch of voxel add/remove/paint operations and optionally recalculates TS surface normals. */
+export async function vxlEditVoxels(
+  vxlId: number,
+  sectionIndex: number,
+  ops: VxlEditOp[],
+  autoNormals: boolean,
+): Promise<VxlSectionMetaDto> {
+  return invoke<VxlSectionMetaDto>("vxl_edit_voxels", {
+    vxlId,
+    sectionIndex,
+    ops,
+    autoNormals,
+  });
+}
+
+/** Recalculates the 36 Tiberian Sun surface normal indices for every voxel in the target section. */
+export async function vxlRecalculateNormals(
+  vxlId: number,
+  sectionIndex: number,
+): Promise<VxlSectionMetaDto> {
+  return invoke<VxlSectionMetaDto>("vxl_recalculate_normals", { vxlId, sectionIndex });
+}
+
+/** Saves an open VXL document to disk at the given path. */
+export async function vxlSave(vxlId: number, path: string): Promise<void> {
+  await invoke<void>("vxl_save", { vxlId, path });
+}
+
+/** Imports an external MagicaVoxel `.vox` or Wavefront `.obj` file into a new quantized VXL document. */
+export async function vxlImportExternal(
+  path: string,
+  palId: number,
+  maxDim: number,
+): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vxl_import_external", { path, palId, maxDim });
+}
+
+/** Loads an external `.hva` animation file and attaches it to an already open VXL document. */
+export async function vxlLoadHvaFile(vxlId: number, path: string): Promise<VxlInfoDto> {
+  return invoke<VxlInfoDto>("vxl_load_hva_file", { vxlId, path });
+}
+
+/* -------------------------------- TMP IPC -------------------------------- */
+
+/** Opens a standalone Tiberian Sun isometric `.tmp` terrain file from disk. */
+export async function tmpOpenFile(path: string): Promise<TmpInfoDto> {
+  return invoke<TmpInfoDto>("tmp_open_file", { path });
+}
+
+/** Opens a `.tmp` terrain entry directly from an open MIX archive. */
+export async function tmpOpenFromMix(mixId: number, entryId: number): Promise<TmpInfoDto> {
+  return invoke<TmpInfoDto>("tmp_open_from_mix", { mixId, entryId });
+}
+
+/** Closes and releases an open TMP document from backend memory. */
+export async function tmpClose(tmpId: number): Promise<void> {
+  await invoke<void>("tmp_close", { tmpId });
+}
+
+/**
+ * Renders a TMP isometric composite over binary IPC:
+ * 4-byte little-endian `[u16 width, u16 height]` header followed by raw RGBA pixels.
+ */
+export async function tmpRender(
+  tmpId: number,
+  palId: number,
+  includeExtra: boolean,
+  showZ: boolean,
+): Promise<TmpRenderResult> {
+  const payload = await invoke<ArrayBuffer | number[]>("tmp_render", {
+    tmpId,
+    palId,
+    includeExtra,
+    showZ,
+  });
+  return decodeThumbnailBuffer(payload);
 }

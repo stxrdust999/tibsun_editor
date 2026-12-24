@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Box,
   FileCode2,
   FileImage,
   FileQuestion,
+  Film,
   FolderArchive,
+  Map,
   Palette,
   Search,
 } from "lucide-react";
-import { iniOpenFromMix, shpOpenFromMix } from "../../services/tauri/commands";
+import {
+  iniOpenFromMix,
+  shpOpenFromMix,
+  tmpOpenFromMix,
+  vxlOpenFromMix,
+} from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -64,6 +72,9 @@ function EntryKindIcon({ kind }: { kind: MixEntryKind }) {
   if (kind === "pal") return <Palette className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
   if (kind === "mix") return <FolderArchive className="h-3.5 w-3.5 shrink-0 text-violet-400" />;
   if (kind === "ini") return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+  if (kind === "vxl") return <Box className="h-3.5 w-3.5 shrink-0 text-violet-400" />;
+  if (kind === "hva") return <Film className="h-3.5 w-3.5 shrink-0 text-fuchsia-400" />;
+  if (kind === "tmp") return <Map className="h-3.5 w-3.5 shrink-0 text-teal-400" />;
   return <FileQuestion className="h-3.5 w-3.5 shrink-0 text-zinc-500" />;
 }
 
@@ -76,6 +87,8 @@ export function QuickOpenModal() {
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
   const sidebarVisible = useWorkbenchStore((state) => state.sidebarVisible);
   const toggleSidebar = useWorkbenchStore((state) => state.toggleSidebar);
   const addLog = useWorkbenchStore((state) => state.addLog);
@@ -157,6 +170,30 @@ export function QuickOpenModal() {
       return;
     }
 
+    if (entry.kind === "vxl") {
+      try {
+        const vxlInfo = await vxlOpenFromMix(mixId, entry.id);
+        await applyAutoPalette(vxlInfo.name, 0, 0);
+        openVxlTab(vxlInfo, { mixId, entryId: entry.id });
+        addLog("success", "QuickOpen", `VXL "${vxlInfo.name}" aberto a partir de ${item.mixName}.`);
+      } catch (error) {
+        addLog("error", "QuickOpen", `Erro ao abrir VXL "${item.displayName}": ${String(error)}`);
+      }
+      return;
+    }
+
+    if (entry.kind === "tmp") {
+      try {
+        const tmpInfo = await tmpOpenFromMix(mixId, entry.id);
+        await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+        openTmpTab(tmpInfo, { mixId, entryId: entry.id });
+        addLog("success", "QuickOpen", `TMP "${tmpInfo.name}" aberto a partir de ${item.mixName}.`);
+      } catch (error) {
+        addLog("error", "QuickOpen", `Erro ao abrir TMP "${item.displayName}": ${String(error)}`);
+      }
+      return;
+    }
+
     if (entry.kind === "pal") {
       await loadPaletteFromMix(mixId, entry.id);
       return;
@@ -225,7 +262,7 @@ export function QuickOpenModal() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Buscar .shp, .ini, .pal, .mix ou ID hex em todos os arquivos MIX abertos..."
+            placeholder="Buscar .shp, .vxl, .tmp, .ini, .pal, .mix ou ID hex nos MIX abertos..."
             className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none"
           />
           <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
@@ -285,7 +322,7 @@ export function QuickOpenModal() {
 
         {/* footer hints - section */}
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/70 px-3.5 py-1.5 text-[10px] text-zinc-500">
-          <span>↑↓ Navegar • Enter Abrir (.shp / .ini / .pal / .mix)</span>
+          <span>↑↓ Navegar • Enter Abrir (.shp / .vxl / .tmp / .ini / .pal / .mix)</span>
           <span>{filteredResults.length} resultado(s)</span>
         </div>
       </div>

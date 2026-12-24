@@ -112,9 +112,11 @@ export interface RemapPreset {
 export interface TabItem {
   id: string;
   title: string;
-  kind: "shp" | "ini" | "welcome";
+  kind: "welcome" | "shp" | "ini" | "vxl" | "tmp";
   shpId?: number;
   iniId?: number;
+  vxlId?: number;
+  tmpId?: number;
   mixId?: number;
   entryId?: number;
   dirty: boolean;
@@ -167,6 +169,77 @@ export interface IniDiagnosticDto {
   severity: IniDiagnosticSeverity;
   code: string;
   message: string;
+}
+
+/** 3×4 affine transformation matrix for a single HVA animation section frame. */
+export type HvaMatrix3x4 = [
+  [number, number, number, number],
+  [number, number, number, number],
+  [number, number, number, number],
+];
+
+/** Per-section geometry metadata for a loaded VXL 3D voxel model. */
+export interface VxlSectionMetaDto {
+  index: number;
+  name: string;
+  cx: number;
+  cy: number;
+  cz: number;
+  scale: number;
+  voxelCount: number;
+  minBounds: [number, number, number];
+  maxBounds: [number, number, number];
+}
+
+/** Loaded VXL document descriptor returned by VXL open/create/import/HVA commands. */
+export interface VxlInfoDto {
+  vxlId: number;
+  name: string;
+  path: string | null;
+  hasHva: boolean;
+  hvaFrameCount: number;
+  sections: VxlSectionMetaDto[];
+}
+
+/** Single voxel edit mutation accepted by `vxl_edit_voxels`. */
+export type VxlEditOp =
+  | { type: "set"; x: number; y: number; z: number; color: number }
+  | { type: "remove"; x: number; y: number; z: number }
+  | { type: "paint"; x: number; y: number; z: number; color: number };
+
+/** Per-subtile isometric terrain metadata for a loaded Tiberian Sun `.tmp` file. */
+export interface TmpTileMetaDto {
+  index: number;
+  x: number;
+  y: number;
+  height: number;
+  terrainType: number;
+  rampType: number;
+  radarLeft: RgbTuple;
+  radarRight: RgbTuple;
+  hasExtra: boolean;
+  hasZ: boolean;
+  hasDamaged: boolean;
+}
+
+/** Loaded TMP terrain tile descriptor returned by `tmp_open_file` and `tmp_open_from_mix`. */
+export interface TmpInfoDto {
+  tmpId: number;
+  name: string;
+  path: string | null;
+  blocksX: number;
+  blocksY: number;
+  tileWidth: number;
+  tileHeight: number;
+  tileCount: number;
+  tiles: TmpTileMetaDto[];
+}
+
+/** Decoded RGBA composite payload returned by `tmp_render`. */
+export interface TmpRenderResult {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
 }
 
 /** Activity Bar navigation section identifier. */

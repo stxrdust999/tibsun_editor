@@ -1,13 +1,17 @@
 import { useState } from "react";
 import {
+  Box,
+  Boxes,
   FileCode2,
   FileImage,
   FilePlus2,
   FolderArchive,
   FolderOpen,
   ImagePlus,
+  Map,
   Search,
   Terminal,
+  Upload,
   X,
 } from "lucide-react";
 import {
@@ -16,6 +20,10 @@ import {
   shpCreateNew,
   shpImportPng,
   shpOpenFile,
+  tmpOpenFile,
+  vxlCreateNew,
+  vxlImportExternal,
+  vxlOpenFile,
 } from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
@@ -35,6 +43,8 @@ export function ActivityBar() {
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const openMixFile = useMixStore((state) => state.openMixFile);
@@ -46,6 +56,12 @@ export function ActivityBar() {
   const [newShpWidth, setNewShpWidth] = useState(48);
   const [newShpHeight, setNewShpHeight] = useState(48);
   const [newShpFrames, setNewShpFrames] = useState(1);
+
+  const [newVxlModalOpen, setNewVxlModalOpen] = useState(false);
+  const [newVxlName, setNewVxlName] = useState("novo_modelo.vxl");
+  const [newVxlCx, setNewVxlCx] = useState(24);
+  const [newVxlCy, setNewVxlCy] = useState(24);
+  const [newVxlCz, setNewVxlCz] = useState(16);
 
   const handleExplorerClick = () => {
     if (activeSection === "explorer") {
@@ -152,6 +168,96 @@ export function ActivityBar() {
     }
   };
 
+  const handleOpenVxl = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir modelo VXL",
+        filters: [{ name: "Tiberian Sun VXL", extensions: ["vxl"] }],
+      });
+      if (typeof selected !== "string") return;
+      const vxlInfo = await vxlOpenFile(selected);
+      await applyAutoPalette(vxlInfo.name, 0, 0);
+      openVxlTab(vxlInfo);
+      addLog(
+        "success",
+        "VXL",
+        `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)).`,
+      );
+    } catch (error) {
+      addLog("error", "VXL", `Erro ao abrir arquivo VXL: ${String(error)}`);
+    }
+  };
+
+  const handleCreateNewVxl = async () => {
+    if (activePaletteId === null) {
+      addLog("warning", "VXL", "Carregue uma paleta antes de criar um modelo VXL.");
+      return;
+    }
+
+    const trimmedName = newVxlName.trim() || "novo_modelo.vxl";
+    const safeCx = Math.max(4, Math.min(64, Math.floor(newVxlCx)));
+    const safeCy = Math.max(4, Math.min(64, Math.floor(newVxlCy)));
+    const safeCz = Math.max(4, Math.min(64, Math.floor(newVxlCz)));
+
+    try {
+      const vxlInfo = await vxlCreateNew(trimmedName, safeCx, safeCy, safeCz, activePaletteId);
+      openVxlTab(vxlInfo);
+      setNewVxlModalOpen(false);
+      addLog(
+        "success",
+        "VXL",
+        `Novo VXL "${vxlInfo.name}" criado (${safeCx}×${safeCy}×${safeCz}).`,
+      );
+    } catch (error) {
+      addLog("error", "VXL", `Falha ao criar VXL: ${String(error)}`);
+    }
+  };
+
+  const handleImportExternalVxl = async () => {
+    if (activePaletteId === null) {
+      addLog("warning", "VXL", "Carregue uma paleta antes de importar modelos .vox/.obj.");
+      return;
+    }
+
+    try {
+      const selected = await openFileDialog({
+        title: "Importar MagicaVoxel (.vox) ou Wavefront (.obj)",
+        filters: [{ name: "Modelos 3D (.vox / .obj)", extensions: ["vox", "obj"] }],
+      });
+      if (typeof selected !== "string") return;
+
+      const vxlInfo = await vxlImportExternal(selected, activePaletteId, 48);
+      openVxlTab(vxlInfo);
+      addLog(
+        "success",
+        "VXL",
+        `Modelo "${vxlInfo.name}" importado (${vxlInfo.sections.length} seção(ões)).`,
+      );
+    } catch (error) {
+      addLog("error", "VXL", `Falha ao importar modelo externo: ${String(error)}`);
+    }
+  };
+
+  const handleOpenTmp = async () => {
+    try {
+      const selected = await openFileDialog({
+        title: "Abrir terreno isométrico TMP",
+        filters: [{ name: "Tiberian Sun TMP", extensions: ["tmp", "tem", "sno"] }],
+      });
+      if (typeof selected !== "string") return;
+      const tmpInfo = await tmpOpenFile(selected);
+      await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+      openTmpTab(tmpInfo);
+      addLog(
+        "success",
+        "TMP",
+        `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+      );
+    } catch (error) {
+      addLog("error", "TMP", `Erro ao abrir arquivo TMP: ${String(error)}`);
+    }
+  };
+
   return (
     <>
       {/* activity bar - section */}
@@ -228,6 +334,48 @@ export function ActivityBar() {
             className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
           >
             <ImagePlus className="h-4 w-4" />
+          </button>
+
+          <div className="my-1 h-px w-6 bg-zinc-800" />
+
+          {/* new vxl - action */}
+          <button
+            type="button"
+            onClick={() => setNewVxlModalOpen(true)}
+            title="Novo VXL (3D)"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+          >
+            <Boxes className="h-4 w-4" />
+          </button>
+
+          {/* open vxl - action */}
+          <button
+            type="button"
+            onClick={handleOpenVxl}
+            title="Abrir arquivo .vxl"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+          >
+            <Box className="h-4 w-4" />
+          </button>
+
+          {/* import vox / obj - action */}
+          <button
+            type="button"
+            onClick={handleImportExternalVxl}
+            title="Importar .vox / .obj para VXL"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+          >
+            <Upload className="h-4 w-4" />
+          </button>
+
+          {/* open tmp - action */}
+          <button
+            type="button"
+            onClick={handleOpenTmp}
+            title="Abrir arquivo .tmp"
+            className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-teal-300"
+          >
+            <Map className="h-4 w-4" />
           </button>
         </div>
 
@@ -388,6 +536,141 @@ export function ActivityBar() {
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
               >
                 Criar SHP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* new vxl modal - component */}
+      {newVxlModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs"
+          onClick={() => setNewVxlModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-zinc-700/80 bg-zinc-900 p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-zinc-100">Novo Modelo VXL (3D)</h2>
+              <button
+                type="button"
+                onClick={() => setNewVxlModalOpen(false)}
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* presets - section */}
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewVxlName("tanque.vxl");
+                  setNewVxlCx(24);
+                  setNewVxlCy(32);
+                  setNewVxlCz(16);
+                }}
+                className="rounded border border-violet-500/40 bg-violet-500/10 px-2 py-1 text-xs text-violet-300 hover:bg-violet-500/20"
+              >
+                Tanque 24×32×16
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewVxlName("torreta.vxl");
+                  setNewVxlCx(16);
+                  setNewVxlCy(16);
+                  setNewVxlCz(12);
+                }}
+                className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+              >
+                Torreta 16×16×12
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewVxlName("bloco.vxl");
+                  setNewVxlCx(16);
+                  setNewVxlCy(16);
+                  setNewVxlCz(16);
+                }}
+                className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+              >
+                Bloco 16×16×16
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {/* name - field */}
+              <label className="block">
+                <span className="mb-1 block text-zinc-400">Nome do arquivo</span>
+                <input
+                  type="text"
+                  value={newVxlName}
+                  onChange={(event) => setNewVxlName(event.target.value)}
+                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-violet-500"
+                />
+              </label>
+
+              <div className="grid grid-cols-3 gap-2">
+                {/* cx - field */}
+                <label className="block">
+                  <span className="mb-1 block text-zinc-400">X (cx)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={64}
+                    value={newVxlCx}
+                    onChange={(event) => setNewVxlCx(Number(event.target.value))}
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100 outline-none focus:border-violet-500"
+                  />
+                </label>
+
+                {/* cy - field */}
+                <label className="block">
+                  <span className="mb-1 block text-zinc-400">Y (cy)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={64}
+                    value={newVxlCy}
+                    onChange={(event) => setNewVxlCy(Number(event.target.value))}
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100 outline-none focus:border-violet-500"
+                  />
+                </label>
+
+                {/* cz - field */}
+                <label className="block">
+                  <span className="mb-1 block text-zinc-400">Z (cz)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={64}
+                    value={newVxlCz}
+                    onChange={(event) => setNewVxlCz(Number(event.target.value))}
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-zinc-100 outline-none focus:border-violet-500"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewVxlModalOpen(false)}
+                className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateNewVxl}
+                className="rounded bg-violet-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-400"
+              >
+                Criar VXL
               </button>
             </div>
           </div>

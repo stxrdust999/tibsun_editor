@@ -1,11 +1,14 @@
 import { create } from "zustand";
-import { iniClose, shpClose } from "../services/tauri/commands";
+import { iniClose, shpClose, tmpClose, vxlClose } from "../services/tauri/commands";
 import type {
   ActivitySection,
   IniInfoDto,
   IniSectionDto,
   ShpInfoDto,
   TabItem,
+  TmpInfoDto,
+  VxlInfoDto,
+  VxlSectionMetaDto,
   WorkbenchLogEntry,
   WorkbenchLogLevel,
 } from "../types/ipc";
@@ -26,6 +29,10 @@ interface WorkbenchState {
   shpDocuments: Record<number, ShpInfoDto>;
   /** Cached INI documents indexed by `iniId` for the CodeMirror editor and outline inspector. */
   iniDocuments: Record<number, IniInfoDto>;
+  /** Cached VXL 3D voxel documents indexed by `vxlId` for the Voxel Studio and inspector. */
+  vxlDocuments: Record<number, VxlInfoDto>;
+  /** Cached TMP isometric terrain documents indexed by `tmpId` for the TMP Viewer. */
+  tmpDocuments: Record<number, TmpInfoDto>;
   logs: WorkbenchLogEntry[];
   openShpTab: (
     shpInfo: ShpInfoDto,
@@ -38,10 +45,21 @@ interface WorkbenchState {
   ) => void;
   updateIniDocument: (iniId: number, content: string, sections: IniSectionDto[]) => void;
   updateIniPath: (iniId: number, path: string, name?: string) => void;
+  openVxlTab: (
+    vxlInfo: VxlInfoDto,
+    source?: { mixId?: number; entryId?: number },
+  ) => void;
+  updateVxlDocument: (vxlInfo: VxlInfoDto) => void;
+  updateVxlSectionMeta: (vxlId: number, sectionMeta: VxlSectionMetaDto) => void;
+  openTmpTab: (
+    tmpInfo: TmpInfoDto,
+    source?: { mixId?: number; entryId?: number },
+  ) => void;
   closeTab: (tabId: string) => Promise<void>;
   setActiveTab: (tabId: string) => void;
   setTabDirty: (shpId: number, dirty: boolean) => void;
   setIniTabDirty: (iniId: number, dirty: boolean) => void;
+  setVxlTabDirty: (vxlId: number, dirty: boolean) => void;
   setActiveSection: (section: ActivitySection) => void;
   toggleSidebar: () => void;
   setSidebarWidth: (width: number) => void;
@@ -78,6 +96,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   quickOpenVisible: false,
   shpDocuments: {},
   iniDocuments: {},
+  vxlDocuments: {},
+  tmpDocuments: {},
   logs: [
     {
       id: "boot-0",
@@ -211,6 +231,107 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
   },
 
+  openVxlTab: (vxlInfo, source) => {
+    const tabId = `vxl-${vxlInfo.vxlId}`;
+    const existingTab = get().tabs.find((tab) => tab.id === tabId);
+
+    set((state) => {
+      const updatedVxlDocuments = {
+        ...state.vxlDocuments,
+        [vxlInfo.vxlId]: vxlInfo,
+      };
+
+      if (existingTab) {
+        return {
+          activeTabId: tabId,
+          vxlDocuments: updatedVxlDocuments,
+        };
+      }
+
+      const newTab: TabItem = {
+        id: tabId,
+        title: vxlInfo.name,
+        kind: "vxl",
+        vxlId: vxlInfo.vxlId,
+        mixId: source?.mixId,
+        entryId: source?.entryId,
+        dirty: false,
+      };
+
+      return {
+        tabs: [...state.tabs, newTab],
+        activeTabId: tabId,
+        vxlDocuments: updatedVxlDocuments,
+      };
+    });
+  },
+
+  updateVxlDocument: (vxlInfo) => {
+    set((state) => ({
+      vxlDocuments: {
+        ...state.vxlDocuments,
+        [vxlInfo.vxlId]: vxlInfo,
+      },
+      tabs: state.tabs.map((tab) =>
+        tab.vxlId === vxlInfo.vxlId ? { ...tab, title: vxlInfo.name } : tab,
+      ),
+    }));
+  },
+
+  updateVxlSectionMeta: (vxlId, sectionMeta) => {
+    set((state) => {
+      const existingDocument = state.vxlDocuments[vxlId];
+      if (!existingDocument) return state;
+
+      return {
+        vxlDocuments: {
+          ...state.vxlDocuments,
+          [vxlId]: {
+            ...existingDocument,
+            sections: existingDocument.sections.map((section) =>
+              section.index === sectionMeta.index ? sectionMeta : section,
+            ),
+          },
+        },
+      };
+    });
+  },
+
+  openTmpTab: (tmpInfo, source) => {
+    const tabId = `tmp-${tmpInfo.tmpId}`;
+    const existingTab = get().tabs.find((tab) => tab.id === tabId);
+
+    set((state) => {
+      const updatedTmpDocuments = {
+        ...state.tmpDocuments,
+        [tmpInfo.tmpId]: tmpInfo,
+      };
+
+      if (existingTab) {
+        return {
+          activeTabId: tabId,
+          tmpDocuments: updatedTmpDocuments,
+        };
+      }
+
+      const newTab: TabItem = {
+        id: tabId,
+        title: tmpInfo.name,
+        kind: "tmp",
+        tmpId: tmpInfo.tmpId,
+        mixId: source?.mixId,
+        entryId: source?.entryId,
+        dirty: false,
+      };
+
+      return {
+        tabs: [...state.tabs, newTab],
+        activeTabId: tabId,
+        tmpDocuments: updatedTmpDocuments,
+      };
+    });
+  },
+
   closeTab: async (tabId) => {
     const targetTab = get().tabs.find((tab) => tab.id === tabId);
     if (!targetTab) return;
@@ -242,12 +363,40 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
     }
 
+    if (targetTab.kind === "vxl" && targetTab.vxlId !== undefined) {
+      try {
+        await vxlClose(targetTab.vxlId);
+      } catch (error) {
+        get().addLog(
+          "warning",
+          "VXL",
+          `Não foi possível liberar o VXL #${targetTab.vxlId}: ${String(error)}`,
+        );
+      }
+    }
+
+    if (targetTab.kind === "tmp" && targetTab.tmpId !== undefined) {
+      try {
+        await tmpClose(targetTab.tmpId);
+      } catch (error) {
+        get().addLog(
+          "warning",
+          "TMP",
+          `Não foi possível liberar o TMP #${targetTab.tmpId}: ${String(error)}`,
+        );
+      }
+    }
+
     set((state) => {
       const remainingTabs = state.tabs.filter((tab) => tab.id !== tabId);
       const nextShpDocuments = { ...state.shpDocuments };
       const nextIniDocuments = { ...state.iniDocuments };
+      const nextVxlDocuments = { ...state.vxlDocuments };
+      const nextTmpDocuments = { ...state.tmpDocuments };
       if (targetTab.shpId !== undefined) delete nextShpDocuments[targetTab.shpId];
       if (targetTab.iniId !== undefined) delete nextIniDocuments[targetTab.iniId];
+      if (targetTab.vxlId !== undefined) delete nextVxlDocuments[targetTab.vxlId];
+      if (targetTab.tmpId !== undefined) delete nextTmpDocuments[targetTab.tmpId];
 
       if (remainingTabs.length === 0) {
         return {
@@ -262,6 +411,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           activeTabId: WELCOME_TAB_ID,
           shpDocuments: nextShpDocuments,
           iniDocuments: nextIniDocuments,
+          vxlDocuments: nextVxlDocuments,
+          tmpDocuments: nextTmpDocuments,
         };
       }
 
@@ -276,6 +427,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         activeTabId: nextActiveTabId,
         shpDocuments: nextShpDocuments,
         iniDocuments: nextIniDocuments,
+        vxlDocuments: nextVxlDocuments,
+        tmpDocuments: nextTmpDocuments,
       };
     });
   },
@@ -291,6 +444,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setIniTabDirty: (iniId, dirty) => {
     set((state) => ({
       tabs: state.tabs.map((tab) => (tab.iniId === iniId ? { ...tab, dirty } : tab)),
+    }));
+  },
+
+  setVxlTabDirty: (vxlId, dirty) => {
+    set((state) => ({
+      tabs: state.tabs.map((tab) => (tab.vxlId === vxlId ? { ...tab, dirty } : tab)),
     }));
   },
 
