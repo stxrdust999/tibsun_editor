@@ -32,6 +32,18 @@ function toUint8Array(payload: ArrayBuffer | Uint8Array | number[]): Uint8Array 
   return new Uint8Array(payload);
 }
 
+/** Returns true when running in Vite dev server outside a Tauri desktop WebView. */
+export function isWebFallbackActive(): boolean {
+  return import.meta.env.DEV && typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
+}
+
+/** Clears the persisted SHP draft in browser-only development mode. */
+export async function clearWebFallbackShp(): Promise<void> {
+  if (!isWebFallbackActive()) return;
+  const fallback = await import("./webFallback");
+  fallback.clearStoredShp();
+}
+
 /**
  * Decodes the binary thumbnail format returned by `shp_mix_thumbnail`:
  * 4-byte little-endian `[u16 width, u16 height]` header followed by raw RGBA pixels.
@@ -72,6 +84,10 @@ export async function saveFileDialog(options?: {
   filters?: DialogFileFilter[];
   defaultPath?: string;
 }): Promise<string | null> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webSaveFileDialog(options);
+  }
   return invoke<string | null>("plugin:dialog|save", {
     options: {
       title: options?.title,
@@ -189,11 +205,19 @@ export async function fsDeleteFiles(paths: string[]): Promise<number> {
 
 /** Lists all palettes currently loaded in backend memory. */
 export async function palList(): Promise<PaletteSummaryDto[]> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webPalList();
+  }
   return invoke<PaletteSummaryDto[]>("pal_list");
 }
 
 /** Fetches the full 256-color RGB table for a loaded palette. */
 export async function palGet(palId: number): Promise<PaletteDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webPalGet(palId);
+  }
   return invoke<PaletteDto>("pal_get", { palId });
 }
 
@@ -231,11 +255,19 @@ export async function shpCreateNew(
   height: number,
   frameCount: number,
 ): Promise<ShpInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpCreateNew(name, width, height, frameCount);
+  }
   return invoke<ShpInfoDto>("shp_create_new", { name, width, height, frameCount });
 }
 
 /** Closes and releases an open SHP document from backend memory. */
 export async function shpClose(shpId: number): Promise<void> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpClose(shpId);
+  }
   await invoke<void>("shp_close", { shpId });
 }
 
@@ -246,6 +278,10 @@ export async function shpRenderFrame(
   palId: number,
   remapRgb: RgbTuple | null,
 ): Promise<Uint8Array> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpRenderFrame(shpId, frameIndex, palId, remapRgb);
+  }
   const payload = await invoke<ArrayBuffer | number[]>("shp_render_frame", {
     shpId,
     frameIndex,
@@ -260,6 +296,10 @@ export async function shpGetFrameIndices(
   shpId: number,
   frameIndex: number,
 ): Promise<Uint8Array> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpGetFrameIndices(shpId, frameIndex);
+  }
   const payload = await invoke<ArrayBuffer | number[]>("shp_get_frame_indices", {
     shpId,
     frameIndex,
@@ -273,6 +313,10 @@ export async function shpUpdateFrameIndices(
   frameIndex: number,
   pixels: Uint8Array | number[],
 ): Promise<void> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpUpdateFrameIndices(shpId, frameIndex, pixels);
+  }
   const serializedPixels = pixels instanceof Uint8Array ? Array.from(pixels) : pixels;
   await invoke<void>("shp_update_frame_indices", {
     shpId,
@@ -283,6 +327,10 @@ export async function shpUpdateFrameIndices(
 
 /** Executes a structural frame mutation (add, duplicate, delete, mirror, auto-shadow) on a SHP document. */
 export async function shpFrameOp(shpId: number, op: ShpFrameOp): Promise<ShpInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpFrameOp(shpId, op);
+  }
   return invoke<ShpInfoDto>("shp_frame_op", { shpId, op });
 }
 
@@ -292,6 +340,10 @@ export async function shpSave(
   path: string,
   compression: ShpCompressionMode,
 ): Promise<void> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpSave(shpId, path, compression);
+  }
   await invoke<void>("shp_save", { shpId, path, compression });
 }
 
@@ -333,6 +385,10 @@ export async function shpMixThumbnail(
 
 /** Scans common installation paths for local Tiberian Sun / Firestorm directories. */
 export async function gameDetectInstalls(): Promise<DetectedGameInstallDto[]> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webGameDetectInstalls();
+  }
   return invoke<DetectedGameInstallDto[]>("game_detect_installs");
 }
 
@@ -343,6 +399,10 @@ export async function gameSetDirectory(path: string): Promise<GameStatusDto> {
 
 /** Returns the current game directory, VFS index count, and registered palettes. */
 export async function gameGetStatus(): Promise<GameStatusDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webGameGetStatus();
+  }
   return invoke<GameStatusDto>("game_get_status");
 }
 
@@ -352,6 +412,10 @@ export async function palAutoSelect(
   width: number,
   height: number,
 ): Promise<PaletteDto | null> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webPalAutoSelect();
+  }
   return invoke<PaletteDto | null>("pal_auto_select", { filename, width, height });
 }
 

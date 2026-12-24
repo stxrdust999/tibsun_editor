@@ -5,6 +5,7 @@ import {
   FolderArchive,
   FolderCog,
   FolderOpen,
+  Globe,
   Loader2,
   Lock,
   Palette,
@@ -12,10 +13,13 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import {
+  clearWebFallbackShp,
+  isWebFallbackActive,
   openDirectoryDialog,
   openFileDialog,
   palExportAll,
@@ -88,6 +92,7 @@ export function StatusBar() {
 
   const activePreset =
     REMAP_PRESETS.find((preset) => isSameRgb(preset.rgb, remapColor)) ?? REMAP_PRESETS[0];
+  const webFallbackActive = isWebFallbackActive();
 
   /** Closes the game directory popover when clicking outside of it. */
   useEffect(() => {
@@ -168,6 +173,12 @@ export function StatusBar() {
   const handleRemapChange = (presetId: string) => {
     const matchedPreset = REMAP_PRESETS.find((preset) => preset.id === presetId);
     if (matchedPreset) setRemapColor(matchedPreset.rgb);
+  };
+
+  /** Clears the in-browser SHP draft persisted by the dev web fallback. */
+  const handleClearWebDraft = async () => {
+    await clearWebFallbackShp();
+    addLog("info", "Web Dev", "Rascunho SHP em localStorage limpo.");
   };
 
   return (
@@ -362,6 +373,28 @@ export function StatusBar() {
           <FolderArchive className="h-3 w-3" />
           {rootMixCount} MIX aberto{rootMixCount === 1 ? "" : "s"}
         </span>
+
+        {/* web dev fallback indicator - section */}
+        {webFallbackActive && (
+          <div className="flex items-center gap-1">
+            <span
+              title="Modo fallback web em memória ativo (somente Vite dev fora do Tauri, com unittem.pal)"
+              className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/30"
+            >
+              <Globe className="h-2.5 w-2.5" />
+              <span>Web Dev</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleClearWebDraft()}
+              title="Limpar rascunho SHP salvo em localStorage (tibsun_web_agent_shp_v1)"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+            >
+              <Trash2 className="h-2.5 w-2.5" />
+              <span className="hidden sm:inline">Limpar rascunho</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* right controls - section */}
