@@ -1,0 +1,900 @@
+import {
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  ClipboardCopy,
+  CornerDownLeft,
+  CornerLeftUp,
+  ExternalLink,
+  Folder,
+  FolderOpen,
+  Gamepad2,
+  Loader2,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import {
+  fsListDirectory,
+  iniOpenFile,
+  mixExtractEntry,
+  openDirectoryDialog,
+  openFileDialog,
+  shpOpenFile,
+  tmpOpenFile,
+  vxlOpenFile,
+} from "../../../services/tauri/commands";
+import { useGameStore } from "../../../stores/useGameStore";
+import { useMixStore } from "../../../stores/useMixStore";
+import { usePaletteStore } from "../../../stores/usePaletteStore";
+import { useWorkbenchStore } from "../../../stores/useWorkbenchStore";
+import type { DirectoryListingDto, FsEntryDto } from "../../../types/ipc";
+import { formatByteSize, MIX_FILTER_CHIPS, type MixFilterKind } from "../utils/mixHelpers";
+import { MixEntryIcon } from "./MixEntryIcon";
+
+/** Custom MIME type shared across MIX and Windows panes for internal Drag & Drop. */
+export const EXPLORER_DND_MIME = "application/x-tibsun-explorer-item";
+
+/** Single file descriptor carried when dragging from a Windows folder pane into a MIX. */
+export interface WindowsDraggedFile {
+  name: string;
+  path: string;
+}
+
+/** Discriminated drag payload exchanged between Windows folder panes and MIX archives. */
+export type ExplorerDragPayload =
+  | {
+      source: "mix";
+      mixId: number;
+      entryId: number;
+      name: string;
+    }
+  | {
+      source: "windows-files";
+      files: WindowsDraggedFile[];
+    };
+
+/** Sort criterion shared by Dual Explorer panes (Windows folder and MIX archive). */
+export type ExplorerSortField = "name" | "size" | "kind";
+
+/** Sort ordering direction toggled by clicking the active sort chip again. */
+export type ExplorerSortDirection = "asc" | "desc";
+
+interface ExplorerSortOption {
+  id: ExplorerSortField;
+  label: string;
+  ascHint: string;
+  descHint: string;
+}
+
+const EXPLORER_SORT_OPTIONS: ExplorerSortOption[] = [
+  { id: "name", label: "Nome", ascHint: "A–Z", descHint: "Z–A" },
+  { id: "size", label: "Tam.", ascHint: "menor → maior", descHint: "maior → menor" },
+  { id: "kind", label: "Tipo", ascHint: "A–Z", descHint: "Z–A" },
+];
+
+interface ExplorerSortControlProps {
+  sortField: ExplorerSortField;
+  sortDirection: ExplorerSortDirection;
+  onToggleSort: (field: ExplorerSortField) => void;
+}
+
+/**
+ * Compact sort selector aligned to the far right of the Dual Explorer filter row.
+ * Clicking the active criterion toggles `asc`/`desc`, showing a directional arrow
+ * and a delayed (`2.5s`) shadcn Tooltip explaining the toggle interaction.
+ */
+export function ExplorerSortControl({
+  sortField,
+  sortDirection,
+  onToggleSort,
+}: ExplorerSortControlProps) {
+  return (
+    <TooltipProvider delay={2500}>
+      <div
+        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-800 bg-zinc-900/90 p-0.5"
+        role="group"
+        aria-label="Ordenar entradas"
+      >
+        {EXPLORER_SORT_OPTIONS.map((option) => {
+          const isActive = sortField === option.id;
+          const directionLabel = sortDirection === "asc" ? option.ascHint : option.descHint;
+          const tooltipText = isActive
+            ? `Ordenado por ${option.label} (${directionLabel}) — clique novamente para inverter`
+            : `Ordenar por ${option.label} (${option.ascHint}) — clique novamente para inverter`;
+
+          return (
+            <Tooltip key={option.id}>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={() => onToggleSort(option.id)}
+                    aria-pressed={isActive}
+                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                      isActive
+                        ? "bg-zinc-700 text-amber-300"
+                        : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    }`}
+                  >
+                    <span>{option.label}</span>
+                    {isActive &&
+                      (sortDirection === "asc" ? (
+                        <ArrowUp className="h-2.5 w-2.5 shrink-0" />
+                      ) : (
+                        <ArrowDown className="h-2.5 w-2.5 shrink-0" />
+                      ))}
+                  </button>
+                }
+              />
+              <TooltipContent side="top">{tooltipText}</TooltipContent>
+            </Tooltip>
+          );
+        })}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/** Joins a base directory path and child segment using the directory's native separator. */
+export function joinFsPath(directoryPath: string, childName: string): string {
+  const separator = directoryPath.includes("\\") ? "\\" : "/";
+  const trimmedBase = directoryPath.replace(/[\\/]+$/, "");
+  return `${trimmedBase}${separator}${childName}`;
+}
+
+/** Extracts the parent directory path from a file or folder path, preserving Windows drive roots. */
+export function getParentDirectoryPath(targetPath: string | null): string | null {
+  if (!targetPath) return null;
+  const trimmed = targetPath.replace(/[\\/]+$/, "");
+  const lastSeparatorIndex = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+  if (lastSeparatorIndex < 0) return null;
+
+  const parent = trimmed.slice(0, lastSeparatorIndex);
+  if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`;
+  return parent.length > 0 ? parent : "/";
+}
+
+/** Checks whether a filesystem entry satisfies the active type chip and lowercase search query. */
+function matchesFsEntryFilter(
+  entry: FsEntryDto,
+  filterKind: MixFilterKind,
+  normalizedQuery: string,
+): boolean {
+  if (entry.isDir) {
+    if (normalizedQuery.length === 0) return true;
+    return entry.name.toLowerCase().includes(normalizedQuery);
+  }
+
+  if (filterKind === "vxl-hva") {
+    if (entry.kind !== "vxl" && entry.kind !== "hva") return false;
+  } else if (filterKind !== "all" && entry.kind !== filterKind) return false;
+
+  if (normalizedQuery.length === 0) return true;
+  return entry.name.toLowerCase().includes(normalizedQuery);
+}
+
+/** Parses and validates an internal Explorer drag payload from a `DataTransfer` instance. */
+export function parseExplorerDragPayload(dataTransfer: DataTransfer): ExplorerDragPayload | null {
+  const rawPayload = dataTransfer.getData(EXPLORER_DND_MIME);
+  if (!rawPayload) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(rawPayload);
+    if (typeof parsed !== "object" || parsed === null) return null;
+
+    const record = parsed as Record<string, unknown>;
+    if (
+      record.source === "mix" &&
+      typeof record.mixId === "number" &&
+      typeof record.entryId === "number" &&
+      typeof record.name === "string"
+    ) {
+      return {
+        source: "mix",
+        mixId: record.mixId,
+        entryId: record.entryId,
+        name: record.name,
+      };
+    }
+
+    if (record.source === "windows-files" && Array.isArray(record.files)) {
+      const files: WindowsDraggedFile[] = [];
+      for (const item of record.files) {
+        if (typeof item !== "object" || item === null) continue;
+        const fileRecord = item as Record<string, unknown>;
+        if (typeof fileRecord.name === "string" && typeof fileRecord.path === "string")
+          files.push({ name: fileRecord.name, path: fileRecord.path });
+      }
+      if (files.length > 0) return { source: "windows-files", files };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+interface WindowsFolderPaneProps {
+  initialPath?: string | null;
+  onPathChange?: (path: string) => void;
+  onOpenMixInPane?: (mixPath: string) => Promise<void>;
+  onSwitchToMixMode?: () => void;
+}
+
+/**
+ * Host filesystem folder browser pane styled for the Dual Explorer (XCC workflow).
+ * - Lists subdirectories and Tiberian Sun assets via `fs_list_directory` with type filter chips.
+ * - Supports inline editable path navigation for both host folders and `.mix` files.
+ * - Supports single/multi-selection (`Ctrl+Click` / `Shift+Click`) and bidirectional Drag & Drop.
+ */
+export function WindowsFolderPane({
+  initialPath = null,
+  onPathChange,
+  onOpenMixInPane,
+  onSwitchToMixMode,
+}: WindowsFolderPaneProps) {
+  const gameDir = useGameStore((state) => state.gameDir);
+  const openMixFile = useMixStore((state) => state.openMixFile);
+  const loadPaletteFile = usePaletteStore((state) => state.loadPaletteFile);
+  const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
+
+  const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const openIniTab = useWorkbenchStore((state) => state.openIniTab);
+  const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
+  const addLog = useWorkbenchStore((state) => state.addLog);
+
+  const [currentPath, setCurrentPath] = useState<string | null>(initialPath ?? gameDir);
+  const [pathInput, setPathInput] = useState<string>(initialPath ?? gameDir ?? "");
+  const [listing, setListing] = useState<DirectoryListingDto | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<MixFilterKind>("all");
+  const [sortField, setSortField] = useState<ExplorerSortField>("name");
+  const [sortDirection, setSortDirection] = useState<ExplorerSortDirection>("asc");
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [anchorPath, setAnchorPath] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isBusyAction, setIsBusyAction] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const lastLoadedInitialPathRef = useRef<string | null>(null);
+
+  /** Loads directory contents from the backend and resets per-folder selection state. */
+  const loadDirectory = useCallback(
+    async (targetPath: string) => {
+      setIsLoading(true);
+      setErrorMessage(null);
+      try {
+        const result = await fsListDirectory(targetPath);
+        lastLoadedInitialPathRef.current = result.currentPath;
+        setListing(result);
+        setCurrentPath(result.currentPath);
+        setPathInput(result.currentPath);
+        setSelectedPaths([]);
+        setAnchorPath(null);
+        setSearchQuery("");
+        onPathChange?.(result.currentPath);
+      } catch (error) {
+        const message = String(error);
+        setErrorMessage(message);
+        addLog("error", "Pasta", `Falha ao listar "${targetPath}": ${message}`);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [addLog, onPathChange],
+  );
+
+  /** Loads the initial directory or reacts to external `initialPath` updates. */
+  useEffect(() => {
+    const startPath = initialPath ?? gameDir;
+    if (!startPath || lastLoadedInitialPathRef.current === startPath) return;
+    lastLoadedInitialPathRef.current = startPath;
+    void loadDirectory(startPath);
+  }, [gameDir, initialPath, loadDirectory]);
+
+  /** Switches the sort field or inverts direction when clicking the active sort criterion. */
+  function handleToggleSort(field: ExplorerSortField) {
+    if (sortField === field) {
+      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortField(field);
+    setSortDirection("asc");
+  }
+
+  const filteredEntries = useMemo(() => {
+    if (!listing) return [];
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    const directionFactor = sortDirection === "asc" ? 1 : -1;
+
+    return listing.entries
+      .filter((entry) => matchesFsEntryFilter(entry, activeFilter, normalizedQuery))
+      .sort((first, second) => {
+        if (first.isDir !== second.isDir) return first.isDir ? -1 : 1;
+
+        let comparison = 0;
+        if (sortField === "size") comparison = first.size - second.size;
+        else if (sortField === "kind")
+          comparison = first.kind.localeCompare(second.kind, undefined, { sensitivity: "base" });
+        else comparison = first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+
+        if (comparison === 0)
+          comparison = first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+        return comparison * directionFactor;
+      });
+  }, [activeFilter, listing, searchQuery, sortDirection, sortField]);
+
+  const selectedPathSet = useMemo(() => new Set(selectedPaths), [selectedPaths]);
+  const hasPendingPathEdit = pathInput.trim() !== (currentPath ?? "").trim();
+
+  /** Opens a native directory picker to navigate to any host folder. */
+  async function handleChooseFolder() {
+    const chosenDir = await openDirectoryDialog({
+      title: "Abrir pasta do Windows",
+      defaultPath: currentPath ?? gameDir ?? undefined,
+    });
+    if (!chosenDir) return;
+    await loadDirectory(chosenDir);
+  }
+
+  /** Opens a `.mix` archive via file picker directly inside this pane when supported. */
+  async function handleChooseMixFile() {
+    const selectedFiles = await openFileDialog({
+      title: "Abrir arquivo .mix",
+      multiple: false,
+      defaultPath: currentPath ?? gameDir ?? undefined,
+      filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
+    });
+    if (!selectedFiles) return;
+
+    const targetPath = Array.isArray(selectedFiles) ? selectedFiles[0] : selectedFiles;
+    if (!targetPath) return;
+
+    if (onOpenMixInPane) await onOpenMixInPane(targetPath);
+    else {
+      await openMixFile(targetPath);
+      onSwitchToMixMode?.();
+    }
+  }
+
+  /** Navigates to the inline edited path, opening `.mix` archives in-pane or listing directories. */
+  async function handleCommitPathInput() {
+    const trimmedPath = pathInput.trim();
+    if (trimmedPath.length === 0) {
+      setPathInput(currentPath ?? "");
+      return;
+    }
+
+    if (trimmedPath.toLowerCase().endsWith(".mix")) {
+      if (onOpenMixInPane) {
+        await onOpenMixInPane(trimmedPath);
+        return;
+      }
+      await openMixFile(trimmedPath);
+      onSwitchToMixMode?.();
+      return;
+    }
+
+    await loadDirectory(trimmedPath);
+  }
+
+  /** Handles single, `Ctrl+Click`, and `Shift+Click` selection across visible rows. */
+  function handleRowClick(entry: FsEntryDto, event: React.MouseEvent<HTMLDivElement>) {
+    if (event.shiftKey && anchorPath !== null) {
+      const anchorIndex = filteredEntries.findIndex((item) => item.path === anchorPath);
+      const targetIndex = filteredEntries.findIndex((item) => item.path === entry.path);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        const rangePaths = filteredEntries.slice(start, end + 1).map((item) => item.path);
+        setSelectedPaths(rangePaths);
+        return;
+      }
+    }
+
+    if (event.ctrlKey || event.metaKey) {
+      setSelectedPaths((previous) =>
+        previous.includes(entry.path)
+          ? previous.filter((pathItem) => pathItem !== entry.path)
+          : [...previous, entry.path],
+      );
+      setAnchorPath(entry.path);
+      return;
+    }
+
+    setSelectedPaths([entry.path]);
+    setAnchorPath(entry.path);
+  }
+
+  /** Navigates into subdirectories or opens supported Tiberian Sun assets in their studios. */
+  async function handleActivateEntry(entry: FsEntryDto) {
+    if (entry.isDir) {
+      await loadDirectory(entry.path);
+      return;
+    }
+
+    if (entry.kind === "mix") {
+      if (onOpenMixInPane) await onOpenMixInPane(entry.path);
+      else await openMixFile(entry.path);
+      return;
+    }
+
+    if (entry.kind === "pal") {
+      await loadPaletteFile(entry.path);
+      return;
+    }
+
+    if (entry.kind === "shp") {
+      setIsBusyAction(true);
+      try {
+        const shpInfo = await shpOpenFile(entry.path);
+        await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
+        openShpTab(shpInfo);
+        addLog(
+          "success",
+          "SHP",
+          `Sprite "${shpInfo.name}" aberto (${shpInfo.width}×${shpInfo.height}, ${shpInfo.frameCount} frame(s)).`,
+        );
+      } catch (error) {
+        addLog("error", "SHP", `Falha ao abrir "${entry.name}": ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    if (entry.kind === "ini") {
+      setIsBusyAction(true);
+      try {
+        const iniInfo = await iniOpenFile(entry.path);
+        openIniTab(iniInfo);
+        addLog(
+          "success",
+          "INI",
+          `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+        );
+      } catch (error) {
+        addLog("error", "INI", `Falha ao abrir "${entry.name}": ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    if (entry.kind === "vxl") {
+      setIsBusyAction(true);
+      try {
+        const vxlInfo = await vxlOpenFile(entry.path);
+        await applyAutoPalette(vxlInfo.name, 0, 0);
+        openVxlTab(vxlInfo);
+        addLog(
+          "success",
+          "VXL",
+          `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)${vxlInfo.hasHva ? `, HVA ${vxlInfo.hvaFrameCount} frame(s)` : ""}).`,
+        );
+      } catch (error) {
+        addLog("error", "VXL", `Falha ao abrir "${entry.name}": ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    if (entry.kind === "tmp") {
+      setIsBusyAction(true);
+      try {
+        const tmpInfo = await tmpOpenFile(entry.path);
+        await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+        openTmpTab(tmpInfo);
+        addLog(
+          "success",
+          "TMP",
+          `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+        );
+      } catch (error) {
+        addLog("error", "TMP", `Falha ao abrir "${entry.name}": ${String(error)}`);
+      } finally {
+        setIsBusyAction(false);
+      }
+      return;
+    }
+
+    addLog("info", "Pasta", `Arquivo "${entry.name}" pronto para arrastar para um .mix.`);
+  }
+
+  /** Serializes either the multi-file selection or the single dragged file into the transfer payload. */
+  function handleDragStart(entry: FsEntryDto, event: React.DragEvent<HTMLDivElement>) {
+    if (entry.isDir) {
+      event.preventDefault();
+      return;
+    }
+
+    const draggedEntries = selectedPathSet.has(entry.path)
+      ? filteredEntries.filter((item) => !item.isDir && selectedPathSet.has(item.path))
+      : [entry];
+
+    if (draggedEntries.length === 0) return;
+
+    const payload: ExplorerDragPayload = {
+      source: "windows-files",
+      files: draggedEntries.map((item) => ({ name: item.name, path: item.path })),
+    };
+
+    event.dataTransfer.setData(EXPLORER_DND_MIME, JSON.stringify(payload));
+    event.dataTransfer.effectAllowed = "copy";
+  }
+
+  /** Highlights the folder viewport when an internal explorer item is dragged over it. */
+  function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
+    if (!currentPath) return;
+    if (!event.dataTransfer.types.includes(EXPLORER_DND_MIME)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!isDragOver) setIsDragOver(true);
+  }
+
+  /** Clears the drop-zone highlight when the cursor leaves the viewport bounds. */
+  function handleDragLeave(event: React.DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDragOver(false);
+  }
+
+  /** Extracts a dropped MIX entry directly into the currently browsed host folder. */
+  async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setIsDragOver(false);
+    if (!currentPath) return;
+
+    const payload = parseExplorerDragPayload(event.dataTransfer);
+    if (!payload || payload.source !== "mix") return;
+
+    const destinationPath = joinFsPath(currentPath, payload.name);
+    setIsBusyAction(true);
+    try {
+      await mixExtractEntry(payload.mixId, payload.entryId, destinationPath);
+      addLog("success", "MIX", `Entrada "${payload.name}" extraída para "${destinationPath}".`);
+      await loadDirectory(currentPath);
+    } catch (error) {
+      addLog("error", "MIX", `Falha ao extrair "${payload.name}": ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  const selectedFileCount = useMemo(() => {
+    if (!listing) return 0;
+    return listing.entries.filter((entry) => !entry.isDir && selectedPathSet.has(entry.path))
+      .length;
+  }, [listing, selectedPathSet]);
+
+  return (
+    <div
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className={`flex h-full flex-col bg-zinc-950 text-zinc-200 transition-colors ${
+        isDragOver ? "ring-2 ring-inset ring-amber-500/80" : ""
+      }`}
+    >
+      {/* toolbar - section */}
+      <div className="space-y-1.5 border-b border-zinc-800 px-2.5 py-2">
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={handleChooseFolder}
+            disabled={isLoading || isBusyAction}
+            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+          >
+            <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+            <span>Abrir pasta...</span>
+          </button>
+
+          {gameDir && (
+            <button
+              type="button"
+              onClick={() => loadDirectory(gameDir)}
+              disabled={isLoading || isBusyAction}
+              title={`Ir para Pasta do TS (${gameDir})`}
+              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
+            >
+              <Gamepad2 className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Pasta do TS</span>
+            </button>
+          )}
+
+          {(onOpenMixInPane || onSwitchToMixMode) && (
+            <button
+              type="button"
+              onClick={handleChooseMixFile}
+              disabled={isLoading || isBusyAction}
+              title="Abrir arquivo .mix neste painel"
+              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
+            >
+              <Archive className="h-3.5 w-3.5 text-sky-400" />
+              <span>Abrir .mix</span>
+            </button>
+          )}
+
+          {currentPath && (
+            <button
+              type="button"
+              onClick={() => loadDirectory(currentPath)}
+              disabled={isLoading || isBusyAction}
+              title="Atualizar pasta"
+              aria-label="Atualizar pasta"
+              className="ml-auto rounded border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 hover:border-zinc-700 hover:text-zinc-100 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            </button>
+          )}
+        </div>
+
+        {/* editable path bar - field */}
+        <div className="relative flex items-center">
+          <input
+            type="text"
+            value={pathInput}
+            onChange={(event) => setPathInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+                void handleCommitPathInput();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                setPathInput(currentPath ?? "");
+                event.currentTarget.blur();
+              }
+            }}
+            onBlur={() => setPathInput(currentPath ?? "")}
+            placeholder="Digite ou cole o caminho de uma pasta ou .mix..."
+            title={currentPath ?? "Caminho da pasta ou arquivo .mix"}
+            aria-label="Caminho da pasta ou arquivo .mix"
+            className="w-full rounded border border-zinc-800/80 bg-zinc-900/60 py-1 pr-7 pl-2 font-mono text-[10px] text-zinc-300 placeholder-zinc-600 focus:border-amber-500 focus:bg-zinc-900 focus:text-zinc-100 focus:outline-none"
+          />
+          {hasPendingPathEdit && (
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void handleCommitPathInput()}
+              title="Navegar para este caminho (Enter)"
+              aria-label="Confirmar caminho"
+              className="absolute top-1/2 right-1 -translate-y-1/2 rounded bg-amber-500/20 p-0.5 text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
+            >
+              <CornerDownLeft className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+
+        {/* search & filter chips - section */}
+        {listing && (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Filtrar arquivos na pasta..."
+                className="w-full rounded border border-zinc-800 bg-zinc-900 py-1 pr-7 pl-7 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
+              />
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpar busca"
+                  className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              {/* type filter chips - section */}
+              <div className="flex flex-wrap items-center gap-1">
+                {MIX_FILTER_CHIPS.map((chip) => {
+                  const isActive = activeFilter === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setActiveFilter(chip.id)}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        isActive
+                          ? "bg-amber-500 text-zinc-950"
+                          : "border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* sort selector - component */}
+              <ExplorerSortControl
+                sortField={sortField}
+                sortDirection={sortDirection}
+                onToggleSort={handleToggleSort}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* directory entries viewport - section */}
+      {!currentPath ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="rounded-full border border-zinc-800 bg-zinc-900 p-3">
+            <FolderOpen className="h-6 w-6 text-zinc-500" />
+          </div>
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-zinc-300">Nenhuma pasta aberta</p>
+            <p className="text-[11px] text-zinc-500">
+              Escolha uma pasta do Windows para navegar arquivos e arrastar para um .mix.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleChooseFolder}
+            className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            <span>Abrir pasta...</span>
+          </button>
+        </div>
+      ) : errorMessage ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
+          <p className="text-xs font-medium text-red-400">Erro ao ler pasta</p>
+          <p className="max-w-xs text-[11px] text-zinc-500">{errorMessage}</p>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto" role="listbox" aria-label="Conteúdo da pasta">
+          <div className="divide-y divide-zinc-800/60">
+            {/* parent directory row - action */}
+            {listing?.parentPath && (
+              <button
+                type="button"
+                onClick={() => loadDirectory(listing.parentPath as string)}
+                onDoubleClick={() => loadDirectory(listing.parentPath as string)}
+                title={`Voltar para ${listing.parentPath}`}
+                className="flex w-full cursor-pointer items-center gap-2 bg-zinc-900/70 px-2.5 py-1.5 text-left text-xs text-sky-300 transition-colors hover:bg-zinc-800/80 hover:text-amber-300"
+              >
+                <CornerLeftUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span className="font-mono font-semibold text-zinc-200">..</span>
+                <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">
+                  Pasta anterior
+                </span>
+              </button>
+            )}
+
+            {isLoading && !listing ? (
+              <div className="flex items-center justify-center gap-2 p-6 text-xs text-zinc-500">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                <span>Carregando pasta...</span>
+              </div>
+            ) : filteredEntries.length === 0 ? (
+              <div className="flex items-center justify-center p-6 text-center text-xs text-zinc-500">
+                Nenhum item encontrado nesta pasta.
+              </div>
+            ) : (
+              filteredEntries.map((entry) => {
+                const isSelected = selectedPathSet.has(entry.path);
+                return (
+                  <ContextMenu key={entry.path}>
+                    <ContextMenuTrigger>
+                      <div
+                        role="option"
+                        aria-selected={isSelected}
+                        draggable={!entry.isDir}
+                        onDragStart={(event) => handleDragStart(entry, event)}
+                        onClick={(event) => handleRowClick(entry, event)}
+                        onDoubleClick={() => handleActivateEntry(entry)}
+                        onContextMenu={() => {
+                          if (!selectedPathSet.has(entry.path)) {
+                            setSelectedPaths([entry.path]);
+                            setAnchorPath(entry.path);
+                          }
+                        }}
+                        title={
+                          entry.isDir
+                            ? `${entry.name} (Pasta)`
+                            : `${entry.name} (${formatByteSize(entry.size)}) — arraste para um .mix`
+                        }
+                        className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs select-none transition-colors ${
+                          isSelected
+                            ? "bg-amber-500/15 text-amber-100"
+                            : entry.isDir
+                              ? "text-zinc-200 hover:bg-zinc-800/70"
+                              : "text-zinc-300 hover:bg-zinc-800/70"
+                        }`}
+                      >
+                        {entry.isDir ? (
+                          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+                        ) : (
+                          <MixEntryIcon kind={entry.kind === "dir" ? "other" : entry.kind} />
+                        )}
+
+                        <span className="min-w-0 flex-1 truncate font-medium">{entry.name}</span>
+
+                        {entry.isDir ? (
+                          <span className="shrink-0 font-mono text-[9px] text-zinc-500 uppercase">
+                            DIR
+                          </span>
+                        ) : (
+                          <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                            {formatByteSize(entry.size)}
+                          </span>
+                        )}
+                      </div>
+                    </ContextMenuTrigger>
+
+                    <ContextMenuContent>
+                      <ContextMenuItem onClick={() => handleActivateEntry(entry)}>
+                        <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+                        <span>
+                          {entry.isDir
+                            ? "Abrir pasta"
+                            : entry.kind === "mix"
+                              ? "Abrir .mix"
+                              : entry.kind === "pal"
+                                ? "Ativar paleta"
+                                : "Abrir"}
+                        </span>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        onClick={() => void navigator.clipboard.writeText(entry.name)}
+                      >
+                        <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Copiar nome</span>
+                      </ContextMenuItem>
+                      <ContextMenuItem
+                        onClick={() => void navigator.clipboard.writeText(entry.path)}
+                      >
+                        <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Copiar caminho</span>
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* footer status - section */}
+      {listing && (
+        <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-[10px] text-zinc-500">
+          <span>
+            {filteredEntries.length} item(ns)
+            {selectedFileCount > 0 ? ` · ${selectedFileCount} arquivo(s) selecionado(s)` : ""}
+          </span>
+          {isDragOver && (
+            <span className="font-semibold text-amber-400">Solte para extrair aqui</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

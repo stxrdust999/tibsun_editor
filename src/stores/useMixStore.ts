@@ -15,6 +15,17 @@ export interface SelectedMixEntry {
   entryId: number;
 }
 
+/** Target pane identifier inside the Dual Explorer tab. */
+export type DualPaneId = "left" | "right";
+
+/** Monotonically sequenced assignment binding a MIX archive to a Dual Explorer pane. */
+export interface DualPaneMixAssignment {
+  mixId: number;
+  seq: number;
+}
+
+let dualAssignmentSeq = 1;
+
 interface MixState {
   /** All open MIX archives (both root and nested) indexed by `mixId`. */
   archives: Record<number, MixInfoDto>;
@@ -24,17 +35,25 @@ interface MixState {
   navigationStack: MixBreadcrumbItem[];
   selectedEntry: SelectedMixEntry | null;
   isLoading: boolean;
+  /** Active destination pane in the Dual Explorer when clicking MIX archives in the sidebar. */
+  focusedDualPane: DualPaneId;
+  /** Latest MIX archive assignment per Dual Explorer pane. */
+  dualPaneAssignments: Record<DualPaneId, DualPaneMixAssignment | null>;
   openMixFile: (path: string) => Promise<MixInfoDto | null>;
   openNestedMix: (parentMixId: number, entryId: number) => Promise<MixInfoDto | null>;
   navigateToStackIndex: (stackIndex: number) => void;
   focusRootMix: (mixId: number) => void;
   selectEntry: (mixId: number, entryId: number) => void;
+  refreshMixFromDto: (mixInfo: MixInfoDto) => void;
+  setFocusedDualPane: (pane: DualPaneId) => void;
+  assignMixToFocusedPane: (mixId: number) => void;
+  assignMixToPane: (pane: DualPaneId, mixId: number) => void;
   closeMix: (mixId: number) => Promise<void>;
 }
 
 /**
  * Global MIX explorer store managing loaded archives, nested breadcrumb navigation,
- * and active entry selection.
+ * active entry selection, and Dual Explorer pane assignments.
  */
 export const useMixStore = create<MixState>((set, get) => ({
   archives: {},
@@ -42,8 +61,21 @@ export const useMixStore = create<MixState>((set, get) => ({
   navigationStack: [],
   selectedEntry: null,
   isLoading: false,
+  focusedDualPane: "left",
+  dualPaneAssignments: { left: null, right: null },
 
   openMixFile: async (path) => {
+    const normalizedPath = path.toLowerCase();
+    const { rootMixIds, archives, focusRootMix } = get();
+    const existingRootId = rootMixIds.find(
+      (mixId) => archives[mixId]?.path?.toLowerCase() === normalizedPath,
+    );
+
+    if (existingRootId !== undefined) {
+      focusRootMix(existingRootId);
+      return archives[existingRootId] ?? null;
+    }
+
     set({ isLoading: true });
     try {
       const mixInfo = await mixOpen(path);
@@ -142,6 +174,35 @@ export const useMixStore = create<MixState>((set, get) => ({
 
   selectEntry: (mixId, entryId) => set({ selectedEntry: { mixId, entryId } }),
 
+  refreshMixFromDto: (mixInfo) => {
+    set((state) => ({
+      archives: {
+        ...state.archives,
+        [mixInfo.mixId]: mixInfo,
+      },
+      navigationStack: state.navigationStack.map((item) =>
+        item.mixId === mixInfo.mixId ? { ...item, name: mixInfo.name } : item,
+      ),
+    }));
+  },
+
+  setFocusedDualPane: (pane) => set({ focusedDualPane: pane }),
+
+  assignMixToFocusedPane: (mixId) => {
+    const targetPane = get().focusedDualPane;
+    get().assignMixToPane(targetPane, mixId);
+  },
+
+  assignMixToPane: (pane, mixId) => {
+    const assignment: DualPaneMixAssignment = { mixId, seq: dualAssignmentSeq++ };
+    set((state) => ({
+      dualPaneAssignments: {
+        ...state.dualPaneAssignments,
+        [pane]: assignment,
+      },
+    }));
+  },
+
   closeMix: async (mixId) => {
     try {
       await mixClose(mixId);
@@ -170,12 +231,20 @@ export const useMixStore = create<MixState>((set, get) => ({
       } else if (removedIndexInStack > 0)
         nextStack = state.navigationStack.slice(0, removedIndexInStack);
 
+      const nextDualPaneAssignments: Record<DualPaneId, DualPaneMixAssignment | null> = {
+        left:
+          state.dualPaneAssignments.left?.mixId === mixId ? null : state.dualPaneAssignments.left,
+        right:
+          state.dualPaneAssignments.right?.mixId === mixId ? null : state.dualPaneAssignments.right,
+      };
+
       return {
         archives: nextArchives,
         rootMixIds: nextRootMixIds,
         navigationStack: nextStack,
         selectedEntry:
           state.selectedEntry?.mixId === mixId ? null : state.selectedEntry,
+        dualPaneAssignments: nextDualPaneAssignments,
       };
     });
   },

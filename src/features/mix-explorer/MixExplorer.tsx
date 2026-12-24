@@ -1,11 +1,14 @@
 import {
+  AlertTriangle,
   Archive,
   ChevronDown,
   ChevronRight,
+  Columns2,
   Download,
   ExternalLink,
   FolderDown,
   FolderOpen,
+  Gamepad2,
   LayoutGrid,
   List,
   Loader2,
@@ -15,11 +18,20 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
+import type React from "react";
 import { useEffect, useMemo, useState } from "react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import {
   iniOpenFromMix,
   mixExtractAll,
   mixExtractEntry,
+  mixInsertFiles,
   openDirectoryDialog,
   openFileDialog,
   saveFileDialog,
@@ -27,14 +39,20 @@ import {
   tmpOpenFromMix,
   vxlOpenFromMix,
 } from "../../services/tauri/commands";
+import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
-import type { MixEntryDto } from "../../types/ipc";
-import { MixBreadcrumbBar } from "./components/MixBreadcrumbBar";
+import type { MixEntryDto, MixInfoDto } from "../../types/ipc";
 import { MixEntryList } from "./components/MixEntryList";
 import { MixPackModal } from "./components/MixPackModal";
 import { MixThumbnailGrid } from "./components/MixThumbnailGrid";
+import {
+  EXPLORER_DND_MIME,
+  joinFsPath,
+  parseExplorerDragPayload,
+  type WindowsDraggedFile,
+} from "./components/WindowsFolderPane";
 import {
   formatByteSize,
   formatEntryHexId,
@@ -48,42 +66,74 @@ import { evictMixThumbnails } from "./utils/thumbnailCache";
 
 type ExplorerViewMode = "list" | "grid";
 
+interface PendingMixOverwrite {
+  targetArchive: MixInfoDto;
+  files: WindowsDraggedFile[];
+  conflictingNames: string[];
+}
+
+/** Extracts the trailing folder name from a filesystem path for compact display. */
+function getFolderDisplayName(folderPath: string): string {
+  const segments = folderPath.split(/[\\/]/).filter((segment) => segment.length > 0);
+  return segments[segments.length - 1] ?? folderPath;
+}
+
 /**
  * Unified MIX Explorer panel replacing XCC Mixer and XCC MIX Editor.
- * - Opens multiple root `.mix` archives, navigates nested `.mix` files with a dedicated breadcrumb bar,
- *   and packs directories into new `.mix` archives with LMD and SHA-1 options.
+ * - Exposes the Tiberian Sun game directory `.mix` files open by default at the top.
+ * - Opens multiple root `.mix` archives, navigates nested `.mix` files, and packs directories.
  * - Filters entries by name/hex ID and asset kind, toggling between dense list and SHP thumbnail grid.
- * - Opens `.shp` directly in ShpStudio, loads `.pal` into the active palette store, and extracts entries.
+ * - Accepts dropped files from Windows folder panes with overwrite conflict confirmation.
  */
 export function MixExplorer() {
+  const gameDir = useGameStore((state) => state.gameDir);
+  const mixFiles = useGameStore((state) => state.mixFiles);
+  const setGameDirectory = useGameStore((state) => state.setGameDirectory);
+
   const archives = useMixStore((state) => state.archives);
   const rootMixIds = useMixStore((state) => state.rootMixIds);
   const navigationStack = useMixStore((state) => state.navigationStack);
   const selectedEntry = useMixStore((state) => state.selectedEntry);
   const isLoadingMix = useMixStore((state) => state.isLoading);
+  const focusedDualPane = useMixStore((state) => state.focusedDualPane);
+  const dualPaneAssignments = useMixStore((state) => state.dualPaneAssignments);
   const openMixFile = useMixStore((state) => state.openMixFile);
   const openNestedMix = useMixStore((state) => state.openNestedMix);
   const navigateToStackIndex = useMixStore((state) => state.navigateToStackIndex);
   const focusRootMix = useMixStore((state) => state.focusRootMix);
+  const assignMixToFocusedPane = useMixStore((state) => state.assignMixToFocusedPane);
   const selectEntry = useMixStore((state) => state.selectEntry);
+  const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
   const closeMix = useMixStore((state) => state.closeMix);
 
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const loadPaletteFromMix = usePaletteStore((state) => state.loadPaletteFromMix);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
+  const tabs = useWorkbenchStore((state) => state.tabs);
+  const activeTabId = useWorkbenchStore((state) => state.activeTabId);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
   const openTmpTab = useWorkbenchStore((state) => state.openTmpTab);
+  const openDualExplorerTab = useWorkbenchStore((state) => state.openDualExplorerTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
+
+  const activeTab = useMemo(
+    () => tabs.find((tab) => tab.id === activeTabId) ?? null,
+    [tabs, activeTabId],
+  );
+  const isDualExplorerActive = activeTab?.kind === "dual-explorer";
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<MixFilterKind>("all");
   const [viewMode, setViewMode] = useState<ExplorerViewMode>("list");
   const [isPackModalOpen, setIsPackModalOpen] = useState(false);
+  const [isGameDirExpanded, setIsGameDirExpanded] = useState(true);
   const [isRootsExpanded, setIsRootsExpanded] = useState(true);
   const [isBusyAction, setIsBusyAction] = useState(false);
+  const [isDragOverArchive, setIsDragOverArchive] = useState(false);
+  const [pendingOverwrite, setPendingOverwrite] = useState<PendingMixOverwrite | null>(null);
 
   const activeStackItem =
     navigationStack.length > 0 ? navigationStack[navigationStack.length - 1] : null;
@@ -105,10 +155,14 @@ export function MixExplorer() {
     setActiveFilter("all");
   }, [activeArchive?.mixId]);
 
-  const nestedMixCount = useMemo(() => {
-    if (!activeArchive) return 0;
-    return activeArchive.entries.filter((entry) => entry.kind === "mix").length;
-  }, [activeArchive]);
+  const openRootPathSet = useMemo(() => {
+    const paths = new Set<string>();
+    for (const mixId of rootMixIds) {
+      const archivePath = archives[mixId]?.path;
+      if (archivePath) paths.add(archivePath.toLowerCase());
+    }
+    return paths;
+  }, [archives, rootMixIds]);
 
   /** Filters active archive entries and pins nested `.mix` containers at the top like folders. */
   const filteredEntries = useMemo(() => {
@@ -129,6 +183,15 @@ export function MixExplorer() {
     return activeArchive.entries.find((entry) => entry.id === selectedEntry.entryId) ?? null;
   }, [activeArchive, selectedEntry]);
 
+  /** Prompts for the local Tiberian Sun installation folder and indexes its MIX archives. */
+  async function handleConfigureGameDir() {
+    const selectedDir = await openDirectoryDialog({
+      title: "Selecionar pasta de instalação do Tiberian Sun",
+    });
+    if (!selectedDir) return;
+    await setGameDirectory(selectedDir);
+  }
+
   /** Opens one or more `.mix` archives via the native file dialog. */
   async function handleOpenMixDialog() {
     const selectedPaths = await openFileDialog({
@@ -140,8 +203,24 @@ export function MixExplorer() {
 
     const pathList = Array.isArray(selectedPaths) ? selectedPaths : [selectedPaths];
     for (const filePath of pathList) {
-      await openMixFile(filePath);
+      const opened = await openMixFile(filePath);
+      if (opened && isDualExplorerActive) assignMixToFocusedPane(opened.mixId);
     }
+  }
+
+  /** Opens a game-directory `.mix` archive and routes it to the focused Dual Explorer pane when active. */
+  async function handleOpenGameDirMix(fullPath: string) {
+    const opened = await openMixFile(fullPath);
+    if (opened && isDualExplorerActive) assignMixToFocusedPane(opened.mixId);
+  }
+
+  /** Focuses a root archive in the sidebar or assigns it to the active Dual Explorer pane. */
+  function handleSelectRootMix(mixId: number) {
+    if (isDualExplorerActive) {
+      assignMixToFocusedPane(mixId);
+      return;
+    }
+    focusRootMix(mixId);
   }
 
   /** Closes a root archive and purges its cached thumbnails from memory. */
@@ -155,7 +234,90 @@ export function MixExplorer() {
     if (navigationStack.length > 1) navigateToStackIndex(navigationStack.length - 2);
   }
 
-  /** Opens SHP/INI entries in their studios, activates PAL entries, or enters nested MIX archives. */
+  /** Atomically inserts dropped Windows files into the target root MIX archive. */
+  async function commitInsertFiles(targetArchive: MixInfoDto, files: WindowsDraggedFile[]) {
+    setIsBusyAction(true);
+    try {
+      const updatedArchive = await mixInsertFiles(
+        targetArchive.mixId,
+        files.map((file) => file.path),
+      );
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      addLog(
+        "success",
+        "MIX",
+        `${files.length} arquivo(s) inserido(s) em "${updatedArchive.name}" (${updatedArchive.entries.length} entradas).`,
+      );
+      if (targetArchive.isEncrypted) {
+        addLog(
+          "warning",
+          "MIX",
+          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+        );
+      }
+    } catch (error) {
+      addLog("error", "MIX", `Falha ao inserir arquivos em "${targetArchive.name}": ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Highlights the active MIX viewport when Windows files are dragged over it. */
+  function handleArchiveDragOver(event: React.DragEvent<HTMLDivElement>) {
+    if (!activeArchive) return;
+    if (!event.dataTransfer.types.includes(EXPLORER_DND_MIME)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (!isDragOverArchive) setIsDragOverArchive(true);
+  }
+
+  /** Clears the drop-zone highlight when leaving the active MIX viewport. */
+  function handleArchiveDragLeave(event: React.DragEvent<HTMLDivElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDragOverArchive(false);
+  }
+
+  /** Validates dropped Windows files against the active MIX and prompts on name collisions. */
+  async function handleArchiveDrop(event: React.DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setIsDragOverArchive(false);
+    if (!activeArchive) return;
+
+    const payload = parseExplorerDragPayload(event.dataTransfer);
+    if (!payload || payload.source !== "windows-files") return;
+
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+      );
+      return;
+    }
+
+    const existingNames = new Set(
+      activeArchive.entries
+        .map((entry) => entry.name?.toLowerCase())
+        .filter((name): name is string => Boolean(name)),
+    );
+    const conflictingNames = payload.files
+      .filter((file) => existingNames.has(file.name.toLowerCase()))
+      .map((file) => file.name);
+
+    if (conflictingNames.length > 0) {
+      setPendingOverwrite({
+        targetArchive: activeArchive,
+        files: payload.files,
+        conflictingNames,
+      });
+      return;
+    }
+
+    await commitInsertFiles(activeArchive, payload.files);
+  }
+
+  /** Opens SHP/INI/VXL/TMP entries in their studios, activates PAL entries, or enters nested MIX archives. */
   async function handleActivateEntry(entry: MixEntryDto) {
     if (!activeArchive) return;
 
@@ -318,25 +480,113 @@ export function MixExplorer() {
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={openDualExplorerTab}
+            title="Abrir Dual Explorer (XCC)"
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors ${
+              isDualExplorerActive
+                ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                : "border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 hover:text-amber-300"
+            }`}
+          >
+            <Columns2 className="h-3.5 w-3.5 text-amber-400" />
+            <span>Dual</span>
+          </button>
+          <button
+            type="button"
             onClick={handleOpenMixDialog}
             disabled={isLoadingMix || isBusyAction}
             title="Abrir arquivo .mix"
-            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span>Abrir .mix</span>
+            <span>Abrir</span>
           </button>
           <button
             type="button"
             onClick={() => setIsPackModalOpen(true)}
             disabled={isBusyAction}
             title="Empacotar pasta em um novo arquivo .mix"
-            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
           >
             <PackagePlus className="h-3.5 w-3.5 text-sky-400" />
-            <span>Empacotar</span>
+            <span>Pack</span>
           </button>
         </div>
+      </div>
+
+      {/* game directory mix list - section */}
+      <div className="border-b border-zinc-800 bg-zinc-900/30">
+        <button
+          type="button"
+          onClick={() => setIsGameDirExpanded((expanded) => !expanded)}
+          className="flex w-full items-center justify-between gap-1.5 px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase hover:text-zinc-200"
+        >
+          <span className="flex min-w-0 items-center gap-1">
+            {isGameDirExpanded ? (
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            ) : (
+              <ChevronRight className="h-3 w-3 shrink-0" />
+            )}
+            <Gamepad2 className="h-3 w-3 shrink-0 text-emerald-400" />
+            <span className="truncate">
+              Pasta do Jogo{gameDir ? ` (${getFolderDisplayName(gameDir)})` : ""}
+            </span>
+          </span>
+          {gameDir && (
+            <span className="shrink-0 font-mono text-[10px] text-zinc-500">{mixFiles.length}</span>
+          )}
+        </button>
+
+        {isGameDirExpanded && (
+          <div className={`overflow-y-auto pb-1 ${isDualExplorerActive ? "max-h-56" : "max-h-36"}`}>
+            {!gameDir ? (
+              <div className="px-2.5 py-1.5">
+                <button
+                  type="button"
+                  onClick={handleConfigureGameDir}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-500/60 hover:text-amber-300"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Configurar pasta do TS</span>
+                </button>
+              </div>
+            ) : mixFiles.length === 0 ? (
+              <p className="px-2.5 py-1.5 text-[11px] text-zinc-500">
+                Nenhum arquivo .mix encontrado na pasta.
+              </p>
+            ) : (
+              mixFiles.map((mixName) => {
+                const fullPath = joinFsPath(gameDir, mixName);
+                const isAlreadyOpen = openRootPathSet.has(fullPath.toLowerCase());
+                return (
+                  <button
+                    key={mixName}
+                    type="button"
+                    onClick={() => void handleOpenGameDirMix(fullPath)}
+                    title={fullPath}
+                    className={`flex w-full items-center gap-1.5 px-2.5 py-1 text-left text-xs transition-colors ${
+                      isAlreadyOpen
+                        ? "bg-amber-500/10 text-amber-200 hover:bg-amber-500/15"
+                        : "text-zinc-300 hover:bg-zinc-800/70 hover:text-zinc-100"
+                    }`}
+                  >
+                    <Archive
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isAlreadyOpen ? "text-amber-400" : "text-sky-400/80"
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1 truncate font-medium">{mixName}</span>
+                    {isAlreadyOpen && (
+                      <span className="shrink-0 font-mono text-[9px] text-amber-400/90">
+                        ABERTO
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       {/* open mix roots - section */}
@@ -358,98 +608,122 @@ export function MixExplorer() {
           </button>
 
           {isRootsExpanded && (
-            <div className="max-h-36 overflow-y-auto pb-1">
+            <div className={`overflow-y-auto pb-1 ${isDualExplorerActive ? "max-h-56" : "max-h-36"}`}>
               {rootMixIds.map((mixId) => {
                 const archive = archives[mixId];
                 if (!archive) return null;
-                const isRootActive = activeRootMixId === mixId;
+                const isAssignedLeft = dualPaneAssignments.left?.mixId === mixId;
+                const isAssignedRight = dualPaneAssignments.right?.mixId === mixId;
+                const isRootActive = isDualExplorerActive
+                  ? isAssignedLeft || isAssignedRight
+                  : activeRootMixId === mixId;
 
                 return (
-                  <div
-                    key={mixId}
-                    onClick={() => focusRootMix(mixId)}
-                    className={`group cursor-pointer px-2.5 py-1 text-xs transition-colors ${
-                      isRootActive
-                        ? "bg-zinc-800/90 text-zinc-100"
-                        : "text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <Archive
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          isRootActive ? "text-amber-400" : "text-sky-400/80"
-                        }`}
-                      />
-                      <span
-                        className="min-w-0 flex-1 truncate font-medium"
-                        title={archive.path ?? archive.name}
-                      >
-                        {archive.name}
-                      </span>
-
-                      {/* archive flags - component */}
-                      <div className="flex shrink-0 items-center gap-1">
-                        {archive.isEncrypted && (
-                          <span
-                            title="Cabeçalho criptografado com Blowfish"
-                            className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
-                          >
-                            <Lock className="h-2.5 w-2.5" />
-                            ENC
-                          </span>
-                        )}
-                        {archive.hasChecksum && (
-                          <span
-                            title="Checksum SHA-1 presente"
-                            className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
-                          >
-                            <ShieldCheck className="h-2.5 w-2.5" />
-                            SHA1
-                          </span>
-                        )}
-                        <span className="font-mono text-[10px] text-zinc-500">
-                          {archive.entries.length}
-                        </span>
-                      </div>
-
-                      {/* root actions - section */}
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleExtractAll(mixId, archive.name);
-                        }}
-                        title="Extrair tudo"
-                        aria-label={`Extrair tudo de ${archive.name}`}
-                        className="rounded p-0.5 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-zinc-100 group-hover:opacity-100"
-                      >
-                        <FolderDown className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleCloseRootMix(mixId);
-                        }}
-                        title="Fechar .mix"
-                        aria-label={`Fechar ${archive.name}`}
-                        className="rounded p-0.5 text-zinc-500 opacity-0 hover:bg-zinc-700 hover:text-red-300 group-hover:opacity-100"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-
-                    {/* active nested depth indicator - component */}
-                    {isRootActive && nestedPathLabel && (
+                  <ContextMenu key={mixId}>
+                    <ContextMenuTrigger>
                       <div
-                        title={`Sub-MIX atual: ${nestedPathLabel}`}
-                        className="mt-0.5 flex items-center gap-1 pl-5 text-[10px] font-medium text-amber-300/90"
+                        onClick={() => handleSelectRootMix(mixId)}
+                        className={`group cursor-pointer px-2.5 py-1 text-xs transition-colors ${
+                          isRootActive
+                            ? "bg-zinc-800/90 text-zinc-100"
+                            : "text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200"
+                        }`}
                       >
-                        <span className="shrink-0 text-zinc-500">↳</span>
-                        <span className="truncate">{nestedPathLabel}</span>
+                        <div className="flex items-center gap-1.5">
+                          <Archive
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isRootActive ? "text-amber-400" : "text-sky-400/80"
+                            }`}
+                          />
+                          <span
+                            className="min-w-0 flex-1 truncate font-medium"
+                            title={archive.path ?? archive.name}
+                          >
+                            {archive.name}
+                          </span>
+
+                          {/* archive flags - component */}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {isDualExplorerActive && isAssignedLeft && (
+                              <span
+                                title="Exibido no Painel Esquerdo do Dual Explorer"
+                                className="rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-sky-300"
+                              >
+                                ESQ
+                              </span>
+                            )}
+                            {isDualExplorerActive && isAssignedRight && (
+                              <span
+                                title="Exibido no Painel Direito do Dual Explorer"
+                                className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
+                              >
+                                DIR
+                              </span>
+                            )}
+                            {archive.isEncrypted && (
+                              <span
+                                title="Cabeçalho criptografado com Blowfish"
+                                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
+                              >
+                                <Lock className="h-2.5 w-2.5" />
+                                ENC
+                              </span>
+                            )}
+                            {archive.hasChecksum && (
+                              <span
+                                title="Checksum SHA-1 presente"
+                                className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
+                              >
+                                <ShieldCheck className="h-2.5 w-2.5" />
+                                SHA1
+                              </span>
+                            )}
+                            <span className="font-mono text-[10px] text-zinc-500">
+                              {archive.entries.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCloseRootMix(mixId);
+                              }}
+                              title="Fechar .mix"
+                              aria-label={`Fechar ${archive.name}`}
+                              className="rounded p-0.5 text-zinc-400 opacity-60 transition-opacity hover:bg-zinc-700/70 hover:text-red-300 group-hover:opacity-100"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* active nested depth indicator - component */}
+                        {!isDualExplorerActive && isRootActive && nestedPathLabel && (
+                          <div
+                            title={`Sub-MIX atual: ${nestedPathLabel}`}
+                            className="mt-0.5 flex items-center gap-1 pl-5 text-[10px] font-medium text-amber-300/90"
+                          >
+                            <span className="shrink-0 text-zinc-500">↳</span>
+                            <span className="truncate">{nestedPathLabel}</span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </ContextMenuTrigger>
+
+                    <ContextMenuContent>
+                      <ContextMenuItem onClick={() => handleExtractAll(mixId, archive.name)}>
+                        <FolderDown className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>Extrair tudo</span>
+                      </ContextMenuItem>
+                      <ContextMenuSeparator />
+                      <ContextMenuItem
+                        variant="destructive"
+                        onClick={() => void handleCloseRootMix(mixId)}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Fechar .mix</span>
+                      </ContextMenuItem>
+                    </ContextMenuContent>
+                  </ContextMenu>
                 );
               })}
             </div>
@@ -457,8 +731,27 @@ export function MixExplorer() {
         </div>
       )}
 
-      {/* empty state - component */}
-      {!activeArchive ? (
+      {/* dual explorer target footer - section */}
+      {isDualExplorerActive ? (
+        <div className="mt-auto border-t border-zinc-800 bg-zinc-900/60 px-2.5 py-2 text-[11px] text-zinc-400">
+          <div className="flex items-center gap-1.5 font-medium text-zinc-200">
+            <Columns2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              Destino ativo:{" "}
+              <span
+                className={
+                  focusedDualPane === "left" ? "text-sky-300" : "text-amber-300"
+                }
+              >
+                {focusedDualPane === "left" ? "Painel Esquerdo" : "Painel Direito"}
+              </span>
+            </span>
+          </div>
+          <p className="mt-1 text-[10px] leading-relaxed text-zinc-500">
+            Clique em um painel no Dual Explorer para alternar o foco.
+          </p>
+        </div>
+      ) : !activeArchive ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <div className="rounded-full border border-zinc-800 bg-zinc-900 p-3">
             <Archive className="h-6 w-6 text-zinc-500" />
@@ -489,18 +782,14 @@ export function MixExplorer() {
           </div>
         </div>
       ) : (
-        <>
-          {/* nested breadcrumb & active archive bar - component */}
-          <MixBreadcrumbBar
-            navigationStack={navigationStack}
-            isEncrypted={activeArchive.isEncrypted}
-            hasChecksum={activeArchive.hasChecksum}
-            nestedMixCount={nestedMixCount}
-            isBusy={isBusyAction || isLoadingMix}
-            onNavigateToIndex={navigateToStackIndex}
-            onExtractAll={() => handleExtractAll(activeArchive.mixId, activeArchive.name)}
-          />
-
+        <div
+          onDragOver={handleArchiveDragOver}
+          onDragLeave={handleArchiveDragLeave}
+          onDrop={handleArchiveDrop}
+          className={`flex min-h-0 flex-1 flex-col transition-colors ${
+            isDragOverArchive ? "ring-2 ring-inset ring-amber-500/80" : ""
+          }`}
+        >
           {/* search & filters - section */}
           <div className="space-y-2 border-b border-zinc-800 px-2.5 py-2">
             {/* search input - field */}
@@ -597,6 +886,7 @@ export function MixExplorer() {
           {/* entries viewport - section */}
           {viewMode === "list" ? (
             <MixEntryList
+              mixId={activeArchive.mixId}
               entries={filteredEntries}
               selectedEntryId={activeSelectedEntry?.id ?? null}
               parentArchiveName={parentArchiveName}
@@ -659,7 +949,63 @@ export function MixExplorer() {
               </div>
             </div>
           )}
-        </>
+        </div>
+      )}
+
+      {/* overwrite confirmation modal - component */}
+      {pendingOverwrite && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mix-explorer-overwrite-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="mix-explorer-overwrite-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                Substituir arquivos em {pendingOverwrite.targetArchive.name}?
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>
+                Os seguintes arquivos já existem no .mix destino e serão sobrescritos:
+              </p>
+              <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-amber-300">
+                {pendingOverwrite.conflictingNames.map((name) => (
+                  <li key={name} className="truncate">
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingOverwrite(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingOverwrite;
+                  setPendingOverwrite(null);
+                  void commitInsertFiles(pending.targetArchive, pending.files);
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                Substituir
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* pack modal - component */}
