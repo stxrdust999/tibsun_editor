@@ -31,6 +31,41 @@ export interface DualPaneMixAssignment {
   seq: number;
 }
 
+/** Clipboard payload shared between Explorer panes for copy and paste operations. */
+export type ExplorerClipboardPayload =
+  | {
+      source: "windows-files";
+      sourceDir: string;
+      files: { name: string; path: string }[];
+    }
+  | {
+      source: "mix";
+      mixId: number;
+      entries: { entryId: number; name: string }[];
+    };
+
+/** Persisted favorite folder or MIX archive pinned by the user in the Explorer sidebar. */
+export interface FavoriteFolderItem {
+  id: string;
+  path: string;
+  label: string;
+  kind: "folder" | "mix";
+}
+
+/** Persisted user-defined quick shortcut pointing to a host folder or MIX archive. */
+export interface QuickShortcutItem {
+  id: string;
+  path: string;
+  label: string;
+  kind: "folder" | "mix";
+}
+
+/** Monotonically sequenced assignment binding a host folder path to a Dual Explorer pane. */
+export interface DualPaneFolderAssignment {
+  path: string;
+  seq: number;
+}
+
 /** Asset descriptor previewed in the sidebar while Dual Explorer is active. */
 export type DualPreviewAsset =
   | {
@@ -50,6 +85,8 @@ export type DualPreviewAsset =
     };
 
 const EXPLORER_FILTERS_STORAGE_KEY = "tibsun_explorer_filters_v1";
+const EXPLORER_FAVORITES_STORAGE_KEY = "tibsun_explorer_favorites_v1";
+const EXPLORER_QUICK_SHORTCUTS_STORAGE_KEY = "tibsun_explorer_quick_shortcuts_v1";
 
 const VALID_MIX_FILTER_KINDS: readonly MixFilterKind[] = [
   "all",
@@ -169,7 +206,150 @@ function savePersistedFilters(filters: PersistedExplorerFilters): void {
   }
 }
 
+/**
+ * Strips trailing path separators while preserving drive roots (`C:\`) and POSIX root (`/`).
+ */
+function normalizeExplorerPath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+  if (/^[\\/]+$/.test(trimmed)) return "/";
+  if (/^[a-zA-Z]:[\\/]*$/.test(trimmed)) return `${trimmed.slice(0, 2)}\\`;
+  return trimmed.replace(/[\\/]+$/, "");
+}
+
+/** Produces a separator- and case-insensitive key for deduplicating persisted paths. */
+function toComparablePathKey(rawPath: string): string {
+  return normalizeExplorerPath(rawPath).replace(/\\/g, "/").toLowerCase();
+}
+
+/** Derives a human-readable fallback label from the last segment of a filesystem path. */
+function derivePathLabel(rawPath: string): string {
+  const normalized = normalizeExplorerPath(rawPath);
+  if (!normalized || normalized === "/" || /^[a-zA-Z]:\\$/.test(normalized)) return normalized;
+  const segments = normalized.split(/[\\/]/).filter(Boolean);
+  return segments[segments.length - 1] ?? normalized;
+}
+
+/** Resolves whether a path refers to a `.mix` archive or a regular folder when `kind` is omitted. */
+function resolvePathKind(path: string, explicitKind?: "folder" | "mix"): "folder" | "mix" {
+  if (explicitKind) return explicitKind;
+  return path.toLowerCase().endsWith(".mix") ? "mix" : "folder";
+}
+
+/** Generates a unique identifier for persisted Explorer items. */
+function createExplorerItemId(prefix: string): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+    return `${prefix}-${crypto.randomUUID()}`;
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Moves an element within an immutable array copy when both indices are valid and distinct. */
+function reorderList<ItemType>(items: ItemType[], fromIndex: number, toIndex: number): ItemType[] {
+  if (
+    fromIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex < 0 ||
+    toIndex >= items.length ||
+    fromIndex === toIndex
+  )
+    return items;
+
+  const reordered = [...items];
+  const [movedItem] = reordered.splice(fromIndex, 1);
+  if (movedItem === undefined) return items;
+  reordered.splice(toIndex, 0, movedItem);
+  return reordered;
+}
+
+/** Parses and validates persisted favorite or quick-shortcut records from raw JSON. */
+function parsePersistedPathItems(
+  rawValue: unknown,
+  deduplicateByPath: boolean,
+  idPrefix: string,
+): FavoriteFolderItem[] {
+  if (!Array.isArray(rawValue)) return [];
+
+  const parsedItems: FavoriteFolderItem[] = [];
+  const seenPathKeys = new Set<string>();
+
+  for (const candidate of rawValue) {
+    if (typeof candidate !== "object" || candidate === null) continue;
+    const record = candidate as Record<string, unknown>;
+    if (typeof record.path !== "string") continue;
+
+    const normalizedPath = normalizeExplorerPath(record.path);
+    if (!normalizedPath) continue;
+
+    const pathKey = toComparablePathKey(normalizedPath);
+    if (deduplicateByPath && seenPathKeys.has(pathKey)) continue;
+    seenPathKeys.add(pathKey);
+
+    const kind: "folder" | "mix" =
+      record.kind === "mix" || record.kind === "folder"
+        ? record.kind
+        : resolvePathKind(normalizedPath);
+    const label =
+      typeof record.label === "string" && record.label.trim().length > 0
+        ? record.label.trim()
+        : derivePathLabel(normalizedPath);
+    const id =
+      typeof record.id === "string" && record.id.trim().length > 0
+        ? record.id.trim()
+        : createExplorerItemId(idPrefix);
+
+    parsedItems.push({ id, path: normalizedPath, label, kind });
+  }
+
+  return parsedItems;
+}
+
+/** Loads persisted favorite folders and MIX archives from `localStorage`. */
+function loadPersistedFavorites(): FavoriteFolderItem[] {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(EXPLORER_FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    return parsePersistedPathItems(JSON.parse(raw), true, "fav");
+  } catch {
+    return [];
+  }
+}
+
+/** Persists favorite folders and MIX archives to `localStorage`. */
+function savePersistedFavorites(favorites: FavoriteFolderItem[]): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(EXPLORER_FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
+/** Loads persisted quick shortcuts from `localStorage`. */
+function loadPersistedQuickShortcuts(): QuickShortcutItem[] {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return [];
+    const raw = window.localStorage.getItem(EXPLORER_QUICK_SHORTCUTS_STORAGE_KEY);
+    if (!raw) return [];
+    return parsePersistedPathItems(JSON.parse(raw), false, "shortcut");
+  } catch {
+    return [];
+  }
+}
+
+/** Persists quick shortcuts to `localStorage`. */
+function savePersistedQuickShortcuts(shortcuts: QuickShortcutItem[]): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(EXPLORER_QUICK_SHORTCUTS_STORAGE_KEY, JSON.stringify(shortcuts));
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
 const initialPersistedFilters = loadPersistedFilters();
+const initialFavoriteFolders = loadPersistedFavorites();
+const initialQuickShortcuts = loadPersistedQuickShortcuts();
 
 let dualAssignmentSeq = 1;
 
@@ -186,6 +366,14 @@ interface MixState {
   focusedDualPane: DualPaneId;
   /** Latest MIX archive assignment per Dual Explorer pane. */
   dualPaneAssignments: Record<DualPaneId, DualPaneMixAssignment | null>;
+  /** Latest host folder assignment per Dual Explorer pane routed from sidebar favorites or shortcuts. */
+  dualPaneFolderAssignments: Record<DualPaneId, DualPaneFolderAssignment | null>;
+  /** Volatile clipboard payload shared across Explorer panes. */
+  explorerClipboard: ExplorerClipboardPayload | null;
+  /** Persisted favorite folders and MIX archives pinned in the Explorer sidebar. */
+  favoriteFolders: FavoriteFolderItem[];
+  /** Persisted custom quick shortcuts configured by the user. */
+  quickShortcuts: QuickShortcutItem[];
   /** Asset currently previewed in the sidebar during Dual Explorer mode. */
   dualPreviewAsset: DualPreviewAsset | null;
   /** Persisted file-type filter chips active in the sidebar MIX Explorer (empty means all). */
@@ -203,6 +391,21 @@ interface MixState {
   setFocusedDualPane: (pane: DualPaneId) => void;
   assignMixToFocusedPane: (mixId: number) => void;
   assignMixToPane: (pane: DualPaneId, mixId: number) => void;
+  assignFolderToFocusedPane: (path: string) => void;
+  setExplorerClipboard: (payload: ExplorerClipboardPayload | null) => void;
+  clearExplorerClipboard: () => void;
+  toggleFavoritePath: (path: string, kind?: "folder" | "mix", label?: string) => void;
+  addFavoritePath: (path: string, kind?: "folder" | "mix", label?: string) => void;
+  removeFavoritePath: (path: string) => void;
+  renameFavoritePath: (path: string, label: string) => void;
+  reorderFavoriteFolders: (fromIndex: number, toIndex: number) => void;
+  addQuickShortcut: (shortcut: { path: string; label: string; kind: "folder" | "mix" }) => void;
+  removeQuickShortcut: (id: string) => void;
+  updateQuickShortcut: (
+    id: string,
+    patch: Partial<Pick<QuickShortcutItem, "label" | "path" | "kind">>,
+  ) => void;
+  reorderQuickShortcuts: (fromIndex: number, toIndex: number) => void;
   setDualPreviewAsset: (asset: DualPreviewAsset | null) => void;
   toggleSidebarFilter: (chip: MixFilterKind) => void;
   toggleDualPaneFilter: (pane: DualPaneId, chip: MixFilterKind) => void;
@@ -222,6 +425,10 @@ export const useMixStore = create<MixState>((set, get) => ({
   isLoading: false,
   focusedDualPane: "left",
   dualPaneAssignments: { left: null, right: null },
+  dualPaneFolderAssignments: { left: null, right: null },
+  explorerClipboard: null,
+  favoriteFolders: initialFavoriteFolders,
+  quickShortcuts: initialQuickShortcuts,
   dualPreviewAsset: null,
   sidebarFilters: initialPersistedFilters.sidebarFilters,
   dualPaneFilters: initialPersistedFilters.dualPaneFilters,
@@ -366,6 +573,166 @@ export const useMixStore = create<MixState>((set, get) => ({
     }));
   },
 
+  assignFolderToFocusedPane: (path) => {
+    const normalizedPath = normalizeExplorerPath(path);
+    if (!normalizedPath) return;
+
+    const targetPane = get().focusedDualPane;
+    const assignment: DualPaneFolderAssignment = {
+      path: normalizedPath,
+      seq: dualAssignmentSeq++,
+    };
+    set((state) => ({
+      dualPaneFolderAssignments: {
+        ...state.dualPaneFolderAssignments,
+        [targetPane]: assignment,
+      },
+    }));
+  },
+
+  setExplorerClipboard: (payload) => set({ explorerClipboard: payload }),
+
+  clearExplorerClipboard: () => set({ explorerClipboard: null }),
+
+  toggleFavoritePath: (path, kind, label) => {
+    const normalizedPath = normalizeExplorerPath(path);
+    if (!normalizedPath) return;
+
+    const targetKey = toComparablePathKey(normalizedPath);
+    const exists = get().favoriteFolders.some(
+      (favorite) => toComparablePathKey(favorite.path) === targetKey,
+    );
+
+    if (exists) get().removeFavoritePath(normalizedPath);
+    else get().addFavoritePath(normalizedPath, kind, label);
+  },
+
+  addFavoritePath: (path, kind, label) => {
+    const normalizedPath = normalizeExplorerPath(path);
+    if (!normalizedPath) return;
+
+    const targetKey = toComparablePathKey(normalizedPath);
+    const currentFavorites = get().favoriteFolders;
+    if (currentFavorites.some((favorite) => toComparablePathKey(favorite.path) === targetKey))
+      return;
+
+    const resolvedLabel = label?.trim() || derivePathLabel(normalizedPath);
+    const nextFavorites: FavoriteFolderItem[] = [
+      ...currentFavorites,
+      {
+        id: createExplorerItemId("fav"),
+        path: normalizedPath,
+        label: resolvedLabel,
+        kind: resolvePathKind(normalizedPath, kind),
+      },
+    ];
+    set({ favoriteFolders: nextFavorites });
+    savePersistedFavorites(nextFavorites);
+  },
+
+  removeFavoritePath: (path) => {
+    const targetKey = toComparablePathKey(path);
+    if (!targetKey) return;
+
+    const currentFavorites = get().favoriteFolders;
+    const nextFavorites = currentFavorites.filter(
+      (favorite) => toComparablePathKey(favorite.path) !== targetKey,
+    );
+    if (nextFavorites.length === currentFavorites.length) return;
+
+    set({ favoriteFolders: nextFavorites });
+    savePersistedFavorites(nextFavorites);
+  },
+
+  renameFavoritePath: (path, label) => {
+    const targetKey = toComparablePathKey(path);
+    const trimmedLabel = label.trim();
+    if (!targetKey || !trimmedLabel) return;
+
+    const nextFavorites = get().favoriteFolders.map((favorite) =>
+      toComparablePathKey(favorite.path) === targetKey
+        ? { ...favorite, label: trimmedLabel }
+        : favorite,
+    );
+    set({ favoriteFolders: nextFavorites });
+    savePersistedFavorites(nextFavorites);
+  },
+
+  reorderFavoriteFolders: (fromIndex, toIndex) => {
+    const currentFavorites = get().favoriteFolders;
+    const nextFavorites = reorderList(currentFavorites, fromIndex, toIndex);
+    if (nextFavorites === currentFavorites) return;
+
+    set({ favoriteFolders: nextFavorites });
+    savePersistedFavorites(nextFavorites);
+  },
+
+  addQuickShortcut: (shortcut) => {
+    const normalizedPath = normalizeExplorerPath(shortcut.path);
+    if (!normalizedPath) return;
+
+    const resolvedLabel = shortcut.label.trim() || derivePathLabel(normalizedPath);
+    const nextShortcuts: QuickShortcutItem[] = [
+      ...get().quickShortcuts,
+      {
+        id: createExplorerItemId("shortcut"),
+        path: normalizedPath,
+        label: resolvedLabel,
+        kind: shortcut.kind,
+      },
+    ];
+    set({ quickShortcuts: nextShortcuts });
+    savePersistedQuickShortcuts(nextShortcuts);
+  },
+
+  removeQuickShortcut: (id) => {
+    const currentShortcuts = get().quickShortcuts;
+    const nextShortcuts = currentShortcuts.filter((shortcut) => shortcut.id !== id);
+    if (nextShortcuts.length === currentShortcuts.length) return;
+
+    set({ quickShortcuts: nextShortcuts });
+    savePersistedQuickShortcuts(nextShortcuts);
+  },
+
+  updateQuickShortcut: (id, patch) => {
+    const currentShortcuts = get().quickShortcuts;
+    let hasChanged = false;
+
+    const nextShortcuts = currentShortcuts.map((shortcut) => {
+      if (shortcut.id !== id) return shortcut;
+
+      const nextPath =
+        patch.path !== undefined ? normalizeExplorerPath(patch.path) : shortcut.path;
+      const resolvedPath = nextPath || shortcut.path;
+      const nextLabel =
+        patch.label !== undefined
+          ? patch.label.trim() || derivePathLabel(resolvedPath)
+          : shortcut.label;
+      const nextKind = patch.kind ?? shortcut.kind;
+
+      hasChanged = true;
+      return {
+        ...shortcut,
+        path: resolvedPath,
+        label: nextLabel,
+        kind: nextKind,
+      };
+    });
+
+    if (!hasChanged) return;
+    set({ quickShortcuts: nextShortcuts });
+    savePersistedQuickShortcuts(nextShortcuts);
+  },
+
+  reorderQuickShortcuts: (fromIndex, toIndex) => {
+    const currentShortcuts = get().quickShortcuts;
+    const nextShortcuts = reorderList(currentShortcuts, fromIndex, toIndex);
+    if (nextShortcuts === currentShortcuts) return;
+
+    set({ quickShortcuts: nextShortcuts });
+    savePersistedQuickShortcuts(nextShortcuts);
+  },
+
   setDualPreviewAsset: (asset) => set({ dualPreviewAsset: asset }),
 
   toggleSidebarFilter: (chip) => {
@@ -449,6 +816,11 @@ export const useMixStore = create<MixState>((set, get) => ({
           ? null
           : state.dualPreviewAsset;
 
+      const nextExplorerClipboard =
+        state.explorerClipboard?.source === "mix" && state.explorerClipboard.mixId === mixId
+          ? null
+          : state.explorerClipboard;
+
       return {
         archives: nextArchives,
         rootMixIds: nextRootMixIds,
@@ -457,6 +829,7 @@ export const useMixStore = create<MixState>((set, get) => ({
           state.selectedEntry?.mixId === mixId ? null : state.selectedEntry,
         dualPaneAssignments: nextDualPaneAssignments,
         dualPreviewAsset: nextDualPreviewAsset,
+        explorerClipboard: nextExplorerClipboard,
       };
     });
   },

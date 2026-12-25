@@ -67,6 +67,10 @@ export async function openFileDialog(options?: {
   multiple?: boolean;
   defaultPath?: string;
 }): Promise<string | string[] | null> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webOpenFileDialog(options);
+  }
   return invoke<string | string[] | null>("plugin:dialog|open", {
     options: {
       title: options?.title,
@@ -189,6 +193,32 @@ export async function mixExtractEntries(
   return invoke<number>("mix_extract_entries", { mixId, entryIds, destDir });
 }
 
+/** Atomically copies selected entries from one loaded `.mix` archive into another on disk. */
+export async function mixCopyEntries(
+  sourceMixId: number,
+  entryIds: number[],
+  targetMixId: number,
+): Promise<MixInfoDto> {
+  return invoke<MixInfoDto>("mix_copy_entries", { sourceMixId, entryIds, targetMixId });
+}
+
+/** Atomically renames a single entry inside a loaded `.mix` archive and returns its updated metadata. */
+export async function mixRenameEntry(
+  mixId: number,
+  entryId: number,
+  newName: string,
+): Promise<MixInfoDto> {
+  return invoke<MixInfoDto>("mix_rename_entry", { mixId, entryId, newName });
+}
+
+/** Atomically duplicates selected entries inside a loaded `.mix` archive and returns its updated metadata. */
+export async function mixDuplicateEntries(
+  mixId: number,
+  entryIds: number[],
+): Promise<MixInfoDto> {
+  return invoke<MixInfoDto>("mix_duplicate_entries", { mixId, entryIds });
+}
+
 /* ---------------------------- FILESYSTEM IPC ----------------------------- */
 
 /** Lists subdirectories and files inside a host filesystem path for the Explorer pane. */
@@ -199,6 +229,21 @@ export async function fsListDirectory(path: string): Promise<DirectoryListingDto
 /** Deletes one or more files from the host filesystem and returns the deleted count. */
 export async function fsDeleteFiles(paths: string[]): Promise<number> {
   return invoke<number>("fs_delete_files", { paths });
+}
+
+/** Copies host filesystem files into `destDir` and returns the copied file count. */
+export async function fsCopyFiles(sourcePaths: string[], destDir: string): Promise<number> {
+  return invoke<number>("fs_copy_files", { sourcePaths, destDir });
+}
+
+/** Renames a file or directory on the host filesystem and returns its updated absolute path. */
+export async function fsRenameEntry(path: string, newName: string): Promise<string> {
+  return invoke<string>("fs_rename_entry", { path, newName });
+}
+
+/** Duplicates one or more files on the host filesystem and returns the created file paths. */
+export async function fsDuplicateFiles(paths: string[]): Promise<string[]> {
+  return invoke<string[]>("fs_duplicate_files", { paths });
 }
 
 /* ------------------------------ PALETTE IPC ------------------------------ */
@@ -223,6 +268,10 @@ export async function palGet(palId: number): Promise<PaletteDto> {
 
 /** Loads a `.pal` file (Westwood 768B or JASC-PAL) from disk. */
 export async function palLoadFile(path: string): Promise<PaletteDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webPalLoadFile(path);
+  }
   return invoke<PaletteDto>("pal_load_file", { path });
 }
 
@@ -240,6 +289,10 @@ export async function palExportAll(destDir: string): Promise<PalBatchExportResul
 
 /** Opens a standalone `.shp` file from disk. */
 export async function shpOpenFile(path: string): Promise<ShpInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpOpenFile(path);
+  }
   return invoke<ShpInfoDto>("shp_open_file", { path });
 }
 
@@ -414,7 +467,7 @@ export async function palAutoSelect(
 ): Promise<PaletteDto | null> {
   if (isWebFallbackActive()) {
     const fallback = await import("./webFallback");
-    return fallback.webPalAutoSelect();
+    return fallback.webPalAutoSelect(filename, width, height);
   }
   return invoke<PaletteDto | null>("pal_auto_select", { filename, width, height });
 }
