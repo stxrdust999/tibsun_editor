@@ -11,3 +11,5 @@ Esta pasta reúne especificações de backlog para funcionalidades planejadas pa
 ## Itens do Backlog
 
 - [01 — Suporte de Áudio de Tiberian Sun / Firestorm (`.aud`, `.bag`/`.idx`, `.wav`)](01-audio-support.md) — `planejado`
+- [02 — Refinamentos do Dual Explorer, Escrita MIX e Documentação](02-dual-explorer-e-mix-refinamentos.md) — `planejado`
+- [03 — Servidor MCP Integrado ao `tibsun_editor`](03-mcp-server-integrado.md) — `planejado`
