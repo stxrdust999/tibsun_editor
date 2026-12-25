@@ -14,9 +14,16 @@ import type {
 /** Persistence key for in-browser SHP sessions so reloads and agents resume seamlessly. */
 const STORAGE_KEY = "tibsun_web_agent_shp_v1";
 
-/** Default palette identifier exposed in browser-only development mode. */
+/** Default palette identifiers exposed in browser-only development mode. */
 const UNITTEM_PALETTE_ID = 1;
 const UNITTEM_PALETTE_NAME = "unittem.pal";
+const CAMEO_PALETTE_ID = 2;
+const CAMEO_PALETTE_NAME = "cameo.pal";
+
+/** Expected byte length of a Westwood 256-color 6-bit RGB palette file. */
+const WESTWOOD_PALETTE_BYTE_LENGTH = 768;
+const WESTWOOD_MAX_CHANNEL_VALUE = 63;
+const PALETTE_COLOR_COUNT = 256;
 
 /** Palette index reserved for isometric ground shadows in Tiberian Sun. */
 const TS_SHADOW_PALETTE_INDEX = 1;
@@ -35,6 +42,13 @@ const SHP_FRAME_HEADER_SIZE = 24;
  */
 const UNITTEM_PALETTE_BASE64 =
   "AAAAKgAqACoqACoAFT8VPz8VPxUVKhUAKgAAFT8/FBQ/AAAqAAAAFRUVKioqPz8/PwAAOwAANwAANAAAMAAALAAAKQAAJQAAIQAAHgAAGgAAFgAAEwAADwAACwAACAAAPz8/PT09Ozs7ODg4NjY2NDQ0MjIyMDAwLi4uLCwsKioqKCgoJiYmJCQkIiIiICAgHh4eHBwcGhoaGBgYFRUVExMTERERDw8PDQ0NCwsLCQkJBwcHBQUFAwMDAQEBAAAANDQuMTErLi4oKyslKCgiJSUfIiIcHx8ZHBwWGRkTFhYQExMNEBAKDQ0HCgoEBwcBNzc9NDQ6MTE3Li40KysxKCguJSUrIiIoHx8lHBwiGRkfFhYcExMZEBAWDQ0TCgoQOy8rOCwoNSklMiYiLyMfLCAcKR0ZJhoWIxcTIBQQHRENGg4KFwsHFAgEEQUBDQEAIiAWIB4VHh0UHRsTHBoSGhgRGBYQFhQPFBIOEhAMDg4KDAwJCwsICgoHCAgFBgYDNS8eMy0cMSscLykaKycaKSUYJyMWJSEUIx4UIRwSHhoQHBgPGhgSGRcRGBYQFxUQLyQPLCMOKSEOJh4OIxwOIRsOHhkOHBcMGxYLGhULGRQKGBMKFxIKFhIKFREKExAKEQ4JDw0IDQsICwkHCggHCQcHCAcHBgYGIi8dHSsYGCcTFCQPESALDR0IChkFCBYDPz8cPz0bPzoaPzgZPzYYPzQYPzAWPS0UOysSOSUMNR4EMRgALRIAKQ4AJgoAIgYALCw/JSU5Hx8zGhotFRUnEBAhDAwbCQkWPwAANAAAKQAAHwAAPwA/PwA/PwA/PwA/KSEWJR4UIRoSHhgQHBgSGhYQGhQOFhIOFhIKFhAMFBAKEhAMEA4KEAwIDgwKDAwIMScaLyYaLSQZLCMZKiIYKSEYJyAXJR4WJB0WIhwVIRsVHxoUHRgTHBcSGhYRGRURPz8/MTEyKCgpICAhGBgZADIAPz8APy8APx8APwAALwAAMzM/JiY/GRk/AAA/Pz8/";
+
+/**
+ * Embedded 768-byte Westwood 6-bit RGB payload from `assets/palettes/cameo.pal`.
+ * Used for sidebar cameo icons (`60x48`) in browser-only development mode.
+ */
+const CAMEO_PALETTE_BASE64 =
+  "AAAAAD8APwAAPz8/AQEBAgICJiYmNjY2Dg4OJiIiHhoaGhYWHhYWDgoKFg4OHhISCgYGFgoKBgICLgsLHAYGIwYGDgICLQYGHAICJAICLQICOAICPgICLhMSIwwLFAQDOw4LOx0aGwwLKx0bNhgVJxkWIxQSLgoFOyUhJAsFHhIOFgoGMigkLRQLKyUjIh0bGwwEIhoWDgYCIxQMPDErFhIPJhoSHhIKOyMRFgoCGxYSMiUbKh0TEg4KOh8JDgoGLhgCHhoWJh4WIhoSHhYOJhoOMyALIxQEKxkFGhQOOy0bKxwMMiUTJhoKOicMKyUbJh4SFxIKIhoOHhYKFg4CCgcDEw4GDwoCGxQFMzErIh4WHhoSMywbKyMUOi4UIhoKNTAkJh4ONCsVKyINIhoFOjMeGhYKJh4JEg4CIh4SFhIFNSwMKiEFHRoNPTQPLiobJSIUIh4OLCokIyIaLioVIR4JMSkEPDMCIyMePTokNzYvPTwyHBoELi4tFhYVEhIRJiYiHh4aGhoWHh4WGhoSDg4JFhYOHh4SFhYKBgYCDg4CJSYZERIKKSodCg4CEhcKFRsMGR8RPT49Gh4WCg4GJjYWERYOBhACJiokEj4GChIIFRoVChYJCSMHGh4aEhYSBg4GBRIFAgcCAg4CAjECAj0CISYhEh4XFh4aDhYSBg4KAgoGAg4KDBoWCBYSCg4NBgoJGSIhHiIhDhIRJSoqEignHR4eBQYGFhoaEhoaDhYWDhoaBg4OCBYWGD09ChoaBhoaAgoKAg4ODx8fBRISIiYmFh4eEhUWNTs9EhoeHSMnAgoPDRIWBgoOCQwTLS80BQobJScvFhceAwUOEhMfKSozERIaHR0iMzM8FRYaBQYKGBgoIiIiCgoKGhoaDg4SICAsIyM9AgIGAgI+Dg0aJiUqOjk7Ih4iKyUrKioqMjIyFhEWDgoOCgYKBgIGJiEmGhUaEg0SHhoeNC0yEgoOGhEWCgIGFgoOHhEWEwUKDgIGIxYaKxUbIxEWJA0SPz8/";
 
 interface CroppedFrameBox {
   offsetX: number;
@@ -60,6 +74,11 @@ interface WebShpDocument {
   frames: Uint8Array[];
 }
 
+interface PickedWebFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
 interface WebFallbackDebugApi {
   clearStoredShp: () => void;
 }
@@ -72,6 +91,9 @@ declare global {
 
 const openShpDocuments = new Map<number, WebShpDocument>();
 let nextShpId = 1;
+
+const pickedWebFiles = new Map<string, PickedWebFile>();
+let nextUploadId = 1;
 
 /** Expands a Westwood VGA 6-bit channel (`0..63`) to 8-bit (`0..255`). */
 function expandSixBitToEightBit(sixBitValue: number): number {
@@ -99,22 +121,138 @@ function encodeBytesToBase64(bytes: Uint8Array): string {
   return btoa(binaryString);
 }
 
-/** Decodes the embedded `unittem.pal` bytes into 256 8-bit RGB triplets. */
-function decodeEmbeddedUnittemColors(): RgbTuple[] {
-  const rawBytes = decodeBase64ToBytes(UNITTEM_PALETTE_BASE64);
+/** Checks whether a raw byte buffer is a valid 768-byte Westwood 6-bit RGB palette. */
+function isValidWestwoodPaletteBytes(rawBytes: Uint8Array): boolean {
+  if (rawBytes.length !== WESTWOOD_PALETTE_BYTE_LENGTH) return false;
+  for (let index = 0; index < rawBytes.length; index += 1) {
+    if (rawBytes[index] > WESTWOOD_MAX_CHANNEL_VALUE) return false;
+  }
+  return true;
+}
+
+/** Decodes a 768-byte Westwood 6-bit RGB palette buffer into 256 8-bit RGB triplets. */
+function decodeWestwoodPaletteBytes(rawBytes: Uint8Array): RgbTuple[] {
+  if (rawBytes.length !== WESTWOOD_PALETTE_BYTE_LENGTH)
+    throw new Error(
+      `paleta Westwood inválida: esperado ${WESTWOOD_PALETTE_BYTE_LENGTH} bytes, recebido ${rawBytes.length}`,
+    );
+
   const colors: RgbTuple[] = [];
-  for (let colorIndex = 0; colorIndex < 256; colorIndex += 1) {
+  for (let colorIndex = 0; colorIndex < PALETTE_COLOR_COUNT; colorIndex += 1) {
     const byteOffset = colorIndex * 3;
+    const red = rawBytes[byteOffset];
+    const green = rawBytes[byteOffset + 1];
+    const blue = rawBytes[byteOffset + 2];
+
+    if (
+      red > WESTWOOD_MAX_CHANNEL_VALUE ||
+      green > WESTWOOD_MAX_CHANNEL_VALUE ||
+      blue > WESTWOOD_MAX_CHANNEL_VALUE
+    ) {
+      throw new Error(
+        `paleta Westwood inválida no índice ${colorIndex}: canal 6-bit fora de 0..63`,
+      );
+    }
+
     colors.push([
-      expandSixBitToEightBit(rawBytes[byteOffset] ?? 0),
-      expandSixBitToEightBit(rawBytes[byteOffset + 1] ?? 0),
-      expandSixBitToEightBit(rawBytes[byteOffset + 2] ?? 0),
+      expandSixBitToEightBit(red),
+      expandSixBitToEightBit(green),
+      expandSixBitToEightBit(blue),
     ]);
   }
   return colors;
 }
 
-const UNITTEM_COLORS: RgbTuple[] = decodeEmbeddedUnittemColors();
+/** Parses a JASC-PAL text file (`JASC-PAL`, `0100`, `256`, followed by 256 `R G B` rows). */
+function decodeJascPaletteText(content: string): RgbTuple[] {
+  const lines = content
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length < 3 + PALETTE_COLOR_COUNT)
+    throw new Error(
+      `arquivo JASC-PAL incompleto: esperado pelo menos ${3 + PALETTE_COLOR_COUNT} linhas`,
+    );
+  if (lines[0] !== "JASC-PAL" || lines[1] !== "0100")
+    throw new Error("cabeçalho JASC-PAL inválido: esperado 'JASC-PAL' e versão '0100'");
+
+  const declaredCount = Number.parseInt(lines[2], 10);
+  if (declaredCount !== PALETTE_COLOR_COUNT)
+    throw new Error(
+      `contagem de cores JASC-PAL inválida: esperado ${PALETTE_COLOR_COUNT}, encontrado '${lines[2]}'`,
+    );
+
+  const colors: RgbTuple[] = [];
+  for (let colorIndex = 0; colorIndex < PALETTE_COLOR_COUNT; colorIndex += 1) {
+    const line = lines[3 + colorIndex];
+    const parts = line.split(/\s+/);
+    if (parts.length !== 3)
+      throw new Error(`linha de cor JASC-PAL inválida no índice ${colorIndex}: '${line}'`);
+
+    const red = Number(parts[0]);
+    const green = Number(parts[1]);
+    const blue = Number(parts[2]);
+
+    if (
+      !Number.isInteger(red) ||
+      !Number.isInteger(green) ||
+      !Number.isInteger(blue) ||
+      red < 0 ||
+      red > 255 ||
+      green < 0 ||
+      green > 255 ||
+      blue < 0 ||
+      blue > 255
+    ) {
+      throw new Error(`valores RGB JASC-PAL fora de 0..255 no índice ${colorIndex}: '${line}'`);
+    }
+
+    colors.push([red, green, blue]);
+  }
+
+  return colors;
+}
+
+const UNITTEM_COLORS: RgbTuple[] = decodeWestwoodPaletteBytes(
+  decodeBase64ToBytes(UNITTEM_PALETTE_BASE64),
+);
+const CAMEO_COLORS: RgbTuple[] = decodeWestwoodPaletteBytes(
+  decodeBase64ToBytes(CAMEO_PALETTE_BASE64),
+);
+
+const loadedPalettes = new Map<number, PaletteDto>([
+  [
+    UNITTEM_PALETTE_ID,
+    {
+      palId: UNITTEM_PALETTE_ID,
+      name: UNITTEM_PALETTE_NAME,
+      colors: UNITTEM_COLORS,
+    },
+  ],
+  [
+    CAMEO_PALETTE_ID,
+    {
+      palId: CAMEO_PALETTE_ID,
+      name: CAMEO_PALETTE_NAME,
+      colors: CAMEO_COLORS,
+    },
+  ],
+]);
+let nextPaletteId = 3;
+
+/** Resolves a loaded palette by ID, falling back to `unittem.pal` when unknown. */
+function resolvePalette(palId: number): PaletteDto {
+  return (
+    loadedPalettes.get(palId) ??
+    loadedPalettes.get(UNITTEM_PALETTE_ID) ?? {
+      palId: UNITTEM_PALETTE_ID,
+      name: UNITTEM_PALETTE_NAME,
+      colors: UNITTEM_COLORS,
+    }
+  );
+}
 
 /** Clears any persisted SHP state in `localStorage`. */
 export function clearStoredShp(): void {
@@ -346,10 +484,10 @@ function requireShpDocument(shpId: number): WebShpDocument {
 }
 
 /** Builds the effective 256-color table applying optional faction remap to indices `16..31`. */
-function buildEffectiveColors(remapRgb: RgbTuple | null): RgbTuple[] {
-  if (!remapRgb) return UNITTEM_COLORS;
+function buildEffectiveColors(baseColors: RgbTuple[], remapRgb: RgbTuple | null): RgbTuple[] {
+  if (!remapRgb) return baseColors;
 
-  const remappedColors: RgbTuple[] = UNITTEM_COLORS.slice();
+  const remappedColors: RgbTuple[] = baseColors.slice();
   for (let step = 0; step < TS_REMAP_COUNT; step += 1) {
     const intensity = (TS_REMAP_COUNT - step) / TS_REMAP_COUNT;
     remappedColors[TS_REMAP_START + step] = [
@@ -540,6 +678,201 @@ function serializeShpBinary(
   return output;
 }
 
+/** Decodes a compression-2 (scanline-length) SHP frame payload into a `width * height` buffer. */
+function decodeScanlineLength(frameData: Uint8Array, width: number, height: number): Uint8Array {
+  const output = new Uint8Array(width * height);
+  const view = new DataView(frameData.buffer, frameData.byteOffset, frameData.byteLength);
+  let cursor = 0;
+
+  for (let row = 0; row < height; row += 1) {
+    if (cursor + 2 > frameData.length)
+      throw new Error(`compressão 2 truncada no cabeçalho da linha ${row}`);
+
+    const lineLength = view.getUint16(cursor, true);
+    if (lineLength < 2)
+      throw new Error(`comprimento de scanline inválido (${lineLength}) na linha ${row}`);
+
+    const payloadLength = lineLength - 2;
+    cursor += 2;
+    if (cursor + payloadLength > frameData.length)
+      throw new Error(`compressão 2 truncada nos dados da linha ${row}`);
+
+    const copyLength = Math.min(payloadLength, width);
+    output.set(frameData.subarray(cursor, cursor + copyLength), row * width);
+    cursor += payloadLength;
+  }
+
+  return output;
+}
+
+/** Decodes a compression-3 (RLE-Zero) SHP frame payload into a `width * height` buffer. */
+function decodeRleZero(frameData: Uint8Array, width: number, height: number): Uint8Array {
+  const output = new Uint8Array(width * height);
+  const view = new DataView(frameData.buffer, frameData.byteOffset, frameData.byteLength);
+  let cursor = 0;
+
+  for (let row = 0; row < height; row += 1) {
+    if (cursor + 2 > frameData.length)
+      throw new Error(`compressão 3 (RLE-Zero) truncada no cabeçalho da linha ${row}`);
+
+    const lineLength = view.getUint16(cursor, true);
+    if (lineLength < 2)
+      throw new Error(`comprimento de scanline RLE inválido (${lineLength}) na linha ${row}`);
+
+    const payloadLength = lineLength - 2;
+    cursor += 2;
+    const lineEnd = cursor + payloadLength;
+    if (lineEnd > frameData.length)
+      throw new Error(`compressão 3 (RLE-Zero) truncada nos dados da linha ${row}`);
+
+    const rowStart = row * width;
+    let column = 0;
+
+    while (cursor < lineEnd) {
+      const value = frameData[cursor];
+      cursor += 1;
+
+      if (value !== 0) {
+        if (column < width) {
+          output[rowStart + column] = value;
+          column += 1;
+        }
+      } else {
+        if (cursor >= lineEnd) throw new Error(`sequência RLE-Zero incompleta na linha ${row}`);
+        const runLength = frameData[cursor];
+        cursor += 1;
+        column += Math.min(runLength, Math.max(0, width - column));
+      }
+    }
+  }
+
+  return output;
+}
+
+/** Decodes raw, scanline-length, or RLE-Zero SHP frame pixels matching `ts_formats::shp::codec`. */
+function decodeShpFramePixels(
+  frameData: Uint8Array,
+  width: number,
+  height: number,
+  compressionByte: number,
+): Uint8Array {
+  const totalPixels = width * height;
+  if (totalPixels === 0) return new Uint8Array(0);
+
+  if (compressionByte === 0 || compressionByte === 1) {
+    if (frameData.length < totalPixels)
+      throw new Error(
+        `frame SHP sem compressão truncado: esperado ${totalPixels} bytes, disponível ${frameData.length}`,
+      );
+    return frameData.slice(0, totalPixels);
+  }
+  if (compressionByte === 2) return decodeScanlineLength(frameData, width, height);
+  if (compressionByte === 3) return decodeRleZero(frameData, width, height);
+
+  throw new Error(`compressão SHP não suportada: ${compressionByte}`);
+}
+
+/**
+ * Decodes a Tiberian Sun binary `.shp` buffer into full-canvas palette index frames,
+ * matching `ts_formats::shp::ShpFile::from_bytes`.
+ */
+function decodeShpBinary(bytes: Uint8Array): {
+  width: number;
+  height: number;
+  frames: Uint8Array[];
+} {
+  if (bytes.length < SHP_GLOBAL_HEADER_SIZE)
+    throw new Error(
+      `arquivo SHP menor que o cabeçalho mínimo de ${SHP_GLOBAL_HEADER_SIZE} bytes`,
+    );
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const reservedZero = view.getUint16(0, true);
+  if (reservedZero !== 0)
+    throw new Error(
+      `assinatura SHP TS inválida: primeiros 2 bytes esperados 0, encontrado ${reservedZero}`,
+    );
+
+  const width = view.getUint16(2, true);
+  const height = view.getUint16(4, true);
+  const frameCount = view.getUint16(6, true);
+
+  const headerTableEnd = SHP_GLOBAL_HEADER_SIZE + frameCount * SHP_FRAME_HEADER_SIZE;
+  if (bytes.length < headerTableEnd)
+    throw new Error(
+      `tabela de headers SHP truncada: esperado ${headerTableEnd} bytes, disponível ${bytes.length}`,
+    );
+
+  const frames: Uint8Array[] = [];
+  for (let frameIndex = 0; frameIndex < frameCount; frameIndex += 1) {
+    const headerOffset = SHP_GLOBAL_HEADER_SIZE + frameIndex * SHP_FRAME_HEADER_SIZE;
+    const frameX = view.getUint16(headerOffset, true);
+    const frameY = view.getUint16(headerOffset + 2, true);
+    const frameWidth = view.getUint16(headerOffset + 4, true);
+    const frameHeight = view.getUint16(headerOffset + 6, true);
+    const compressionByte = bytes[headerOffset + 8];
+    const dataOffset = view.getUint32(headerOffset + 20, true);
+
+    if (
+      compressionByte !== 0 &&
+      compressionByte !== 1 &&
+      compressionByte !== 2 &&
+      compressionByte !== 3
+    ) {
+      throw new Error(`compressão SHP não suportada: ${compressionByte}`);
+    }
+
+    const canvas = new Uint8Array(width * height);
+    if (dataOffset === 0 || frameWidth === 0 || frameHeight === 0) {
+      frames.push(canvas);
+      continue;
+    }
+
+    if (dataOffset >= bytes.length)
+      throw new Error(
+        `offset (${dataOffset}) do frame ${frameIndex} excede tamanho do arquivo (${bytes.length})`,
+      );
+
+    const decodedPixels = decodeShpFramePixels(
+      bytes.subarray(dataOffset),
+      frameWidth,
+      frameHeight,
+      compressionByte,
+    );
+
+    /** Blits the cropped frame buffer into the full SHP canvas respecting canvas bounds. */
+    for (let localY = 0; localY < frameHeight; localY += 1) {
+      const targetY = frameY + localY;
+      if (targetY >= height) break;
+      const sourceRowStart = localY * frameWidth;
+      const targetRowStart = targetY * width;
+      for (let localX = 0; localX < frameWidth; localX += 1) {
+        const targetX = frameX + localX;
+        if (targetX >= width) break;
+        canvas[targetRowStart + targetX] = decodedPixels[sourceRowStart + localX];
+      }
+    }
+
+    frames.push(canvas);
+  }
+
+  return { width, height, frames };
+}
+
+/** Converts dialog file filter definitions into an HTML `<input accept>` extension list. */
+function buildAcceptAttribute(filters?: DialogFileFilter[]): string {
+  if (!filters || filters.length === 0) return "";
+  const extensions: string[] = [];
+  for (const filter of filters) {
+    for (const rawExtension of filter.extensions) {
+      const trimmed = rawExtension.trim();
+      if (!trimmed || trimmed === "*") continue;
+      extensions.push(trimmed.startsWith(".") ? trimmed : `.${trimmed}`);
+    }
+  }
+  return extensions.join(",");
+}
+
 /** Extracts the base filename from a path string for browser downloads. */
 function extractDownloadFileName(path: string): string {
   const normalized = path.replace(/\\/g, "/");
@@ -550,22 +883,136 @@ function extractDownloadFileName(path: string): string {
 
 /* ---------------------------- FALLBACK HANDLERS -------------------------- */
 
-/** Lists the embedded `unittem.pal` palette in browser-only development mode. */
-export async function webPalList(): Promise<PaletteSummaryDto[]> {
-  return [{ palId: UNITTEM_PALETTE_ID, name: UNITTEM_PALETTE_NAME }];
+/** Opens an in-browser file picker and stores uploaded bytes under virtual `web-upload://` paths. */
+export async function webOpenFileDialog(options?: {
+  title?: string;
+  filters?: DialogFileFilter[];
+  multiple?: boolean;
+  defaultPath?: string;
+}): Promise<string | string[] | null> {
+  if (typeof window === "undefined" || typeof window.document === "undefined") return null;
+
+  return new Promise<string | string[] | null>((resolve) => {
+    const fileInput = window.document.createElement("input");
+    fileInput.type = "file";
+    fileInput.style.display = "none";
+    fileInput.multiple = Boolean(options?.multiple);
+
+    const acceptAttribute = buildAcceptAttribute(options?.filters);
+    if (acceptAttribute.length > 0) fileInput.accept = acceptAttribute;
+
+    let settled = false;
+
+    const cleanup = (): void => {
+      fileInput.removeEventListener("change", handleChange);
+      fileInput.removeEventListener("cancel", handleCancel);
+      fileInput.remove();
+    };
+
+    const finish = (result: string | string[] | null): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const handleCancel = (): void => {
+      finish(null);
+    };
+
+    const handleChange = async (): Promise<void> => {
+      try {
+        const selectedFiles = fileInput.files ? Array.from(fileInput.files) : [];
+        if (selectedFiles.length === 0) {
+          finish(null);
+          return;
+        }
+
+        const virtualPaths: string[] = [];
+        for (const file of selectedFiles) {
+          const arrayBuffer = await file.arrayBuffer();
+          const uploadId = nextUploadId;
+          nextUploadId += 1;
+          const virtualPath = `web-upload://${uploadId}/${file.name}`;
+          pickedWebFiles.set(virtualPath, {
+            name: file.name,
+            bytes: new Uint8Array(arrayBuffer),
+          });
+          virtualPaths.push(virtualPath);
+        }
+
+        if (options?.multiple) finish(virtualPaths);
+        else finish(virtualPaths[0] ?? null);
+      } catch {
+        finish(null);
+      }
+    };
+
+    fileInput.addEventListener("change", handleChange);
+    fileInput.addEventListener("cancel", handleCancel);
+    window.document.body.appendChild(fileInput);
+    fileInput.click();
+  });
 }
 
-/** Returns the full 256-color RGB table for the embedded `unittem.pal` palette. */
-export async function webPalGet(_palId: number): Promise<PaletteDto> {
+/** Lists all palettes registered in the browser fallback session. */
+export async function webPalList(): Promise<PaletteSummaryDto[]> {
+  return Array.from(loadedPalettes.values(), (palette) => ({
+    palId: palette.palId,
+    name: palette.name,
+  }));
+}
+
+/** Returns the full 256-color RGB table for a loaded palette, falling back to `unittem.pal`. */
+export async function webPalGet(palId: number): Promise<PaletteDto> {
+  const palette = resolvePalette(palId);
   return {
-    palId: UNITTEM_PALETTE_ID,
-    name: UNITTEM_PALETTE_NAME,
-    colors: UNITTEM_COLORS.slice(),
+    palId: palette.palId,
+    name: palette.name,
+    colors: palette.colors.slice(),
   };
 }
 
-/** Returns the embedded `unittem.pal` palette as the default Auto-PAL recommendation. */
-export async function webPalAutoSelect(): Promise<PaletteDto | null> {
+/** Loads a `.pal` file (Westwood 6-bit 768B or JASC-PAL) from the in-memory browser upload store. */
+export async function webPalLoadFile(path: string): Promise<PaletteDto> {
+  const entry = pickedWebFiles.get(path);
+  if (!entry) throw new Error(`arquivo de paleta "${path}" não encontrado na sessão web`);
+
+  const colors = isValidWestwoodPaletteBytes(entry.bytes)
+    ? decodeWestwoodPaletteBytes(entry.bytes)
+    : decodeJascPaletteText(new TextDecoder("utf-8").decode(entry.bytes));
+
+  const palId = nextPaletteId;
+  nextPaletteId += 1;
+
+  const palette: PaletteDto = {
+    palId,
+    name: entry.name,
+    colors,
+  };
+  loadedPalettes.set(palId, palette);
+
+  return {
+    palId: palette.palId,
+    name: palette.name,
+    colors: palette.colors.slice(),
+  };
+}
+
+/** Selects `cameo.pal` for sidebar cameo sprites (`60x48` or icon filenames) and `unittem.pal` otherwise. */
+export async function webPalAutoSelect(
+  filename: string,
+  width: number,
+  height: number,
+): Promise<PaletteDto | null> {
+  const normalizedName = filename.toLowerCase();
+  const isCameoSprite =
+    (width === 60 && height === 48) ||
+    normalizedName.endsWith("icon.shp") ||
+    normalizedName.endsWith("icnh.shp") ||
+    normalizedName.includes("cameo");
+
+  if (isCameoSprite) return webPalGet(CAMEO_PALETTE_ID);
   return webPalGet(UNITTEM_PALETTE_ID);
 }
 
@@ -574,14 +1021,40 @@ export async function webGameDetectInstalls(): Promise<DetectedGameInstallDto[]>
   return [];
 }
 
-/** Returns a synthetic game status containing the embedded `unittem.pal` palette. */
+/** Returns a synthetic game status containing all palettes loaded in the browser fallback session. */
 export async function webGameGetStatus(): Promise<GameStatusDto> {
   return {
     gameDir: null,
     indexedFilesCount: 0,
-    palettes: [{ palId: UNITTEM_PALETTE_ID, name: UNITTEM_PALETTE_NAME }],
+    palettes: Array.from(loadedPalettes.values(), (palette) => ({
+      palId: palette.palId,
+      name: palette.name,
+    })),
     mixFiles: [],
   };
+}
+
+/** Decodes a `.shp` file from the in-memory browser upload store and registers it as an open document. */
+export async function webShpOpenFile(path: string): Promise<ShpInfoDto> {
+  const entry = pickedWebFiles.get(path);
+  if (!entry) throw new Error(`arquivo SHP "${path}" não encontrado na sessão web`);
+
+  const decoded = decodeShpBinary(entry.bytes);
+  const shpId = nextShpId;
+  nextShpId += 1;
+
+  const document: WebShpDocument = {
+    shpId,
+    name: entry.name,
+    path: null,
+    width: decoded.width,
+    height: decoded.height,
+    frames: decoded.frames,
+  };
+
+  openShpDocuments.set(shpId, document);
+  persistShpDocument(document);
+  return buildShpInfoDto(document);
 }
 
 /** Creates an in-memory SHP document, restoring persisted frames when dimensions and count match. */
@@ -651,18 +1124,19 @@ export async function webShpUpdateFrameIndices(
   persistShpDocument(document);
 }
 
-/** Renders a SHP frame to RGBA8888 using `unittem.pal` and optional faction remap. */
+/** Renders a SHP frame to RGBA8888 using the selected palette and optional faction remap. */
 export async function webShpRenderFrame(
   shpId: number,
   frameIndex: number,
-  _palId: number,
+  palId: number,
   remapRgb: RgbTuple | null,
 ): Promise<Uint8Array> {
   const document = requireShpDocument(shpId);
   const framePixels = document.frames[frameIndex];
   if (!framePixels) throw new Error(`frame ${frameIndex} fora do intervalo`);
 
-  const effectiveColors = buildEffectiveColors(remapRgb);
+  const palette = resolvePalette(palId);
+  const effectiveColors = buildEffectiveColors(palette.colors, remapRgb);
   const rgba = new Uint8Array(document.width * document.height * 4);
 
   for (let pixelIndex = 0; pixelIndex < framePixels.length; pixelIndex += 1) {
