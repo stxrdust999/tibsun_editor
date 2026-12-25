@@ -50,4 +50,5 @@ Regras específicas deste repositório para qualquer agente ou sessão de desenv
 
 - **Rust:** todo codec binário novo (`vxl`, `hva`, `tmp`, etc.) exige testes unitários **round-trip** passando em `cargo test --workspace` com **0 warnings**.
 - **Frontend:** não executar `npm run lint:check` nem `npm run build` automaticamente — o usuário verifica o frontend via `npm run tauri dev`.
-- **Commits e README:** seguir `stardust-commits` (gitmoji atrelado ao tipo, pt-BR, granulares) e `stardust-readme` (4 seções + description/topics no GitHub).
+- **Commits:** usar **Conventional Commits puro em pt-BR, sem emojis/gitmoji** (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`, `ci:`, `test:`, `perf:`), com escopo opcional (ex.: `feat(shp-studio): adiciona leitura SHP`) e commits granulares. O parser do `release-please` exige o tipo na posição 0 da mensagem para calcular SemVer e gerar o `CHANGELOG.md` automaticamente — esta regra sobrescreve o gitmoji da skill `stardust-commits` neste repositório.
+- **README:** seguir `stardust-readme` (4 seções + description/topics no GitHub).

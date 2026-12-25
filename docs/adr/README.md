@@ -25,3 +25,4 @@ Um Architecture Decision Record (ADR) registra uma decisão arquitetural relevan
 - [0004 — Adotar UX de workbench em 4 zonas e estúdios especializados](0004-adotar-ux-de-workbench-em-4-zonas-e-estudios-especializados.md) (`accepted`, 2026-12-23)
 - [0005 — Adotar shadcn/ui (Base UI) e Explorer Dual-Pane com Drag & Drop](0005-adotar-shadcn-ui-base-ui-e-explorer-dual-pane-com-drag-and-drop.md) (`accepted`, 2026-12-24)
 - [0006 — Adotar fallback web isolado para operação em navegador dev](0006-adotar-fallback-web-isolado-para-operacao-em-navegador-dev.md) (`accepted`, 2026-12-24)
+- [0007 — Adotar CI e release automatizado com Release Please e Tauri Action](0007-adotar-ci-e-release-automatizado-com-release-please-e-tauri-action.md) (`accepted`, 2026-12-25)
