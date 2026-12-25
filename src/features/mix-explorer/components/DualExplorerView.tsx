@@ -8,8 +8,10 @@ import {
   Gamepad2,
   HardDrive,
   Loader2,
+  Pencil,
   RefreshCw,
   Search,
+  Star,
   X,
 } from "lucide-react";
 import type React from "react";
@@ -21,11 +23,14 @@ import {
 } from "@/components/ui/resizable";
 import {
   iniOpenFromMix,
+  mixCopyEntries,
   mixDeleteEntries,
+  mixDuplicateEntries,
   mixExtractEntries,
   mixExtractEntry,
   mixInsertFiles,
   mixOpenNested,
+  mixRenameEntry,
   openDirectoryDialog,
   openFileDialog,
   saveFileDialog,
@@ -53,12 +58,16 @@ import {
   type MixFilterKind,
 } from "../utils/mixHelpers";
 import { evictMixThumbnails } from "../utils/thumbnailCache";
+import { ExplorerQuickShortcutsBar } from "./ExplorerQuickShortcutsBar";
 import { MixEntryList } from "./MixEntryList";
 import {
   endExplorerDrag,
   ExplorerSortControl,
+  getActiveExplorerDragPayload,
   getParentDirectoryPath,
   hasExplorerDragPayload,
+  type MixDraggedEntry,
+  normalizeComparablePath,
   parseExplorerDragPayload,
   type WindowsDraggedFile,
   WindowsFolderPane,
@@ -66,15 +75,29 @@ import {
 
 type DualPaneMode = "windows" | "mix";
 
-interface PendingMixOverwrite {
-  targetArchive: MixInfoDto;
-  files: WindowsDraggedFile[];
-  conflictingNames: string[];
-}
+type PendingMixOverwrite =
+  | {
+      kind: "windows-files";
+      targetArchive: MixInfoDto;
+      files: WindowsDraggedFile[];
+      conflictingNames: string[];
+    }
+  | {
+      kind: "mix-entries";
+      sourceMixId: number;
+      targetArchive: MixInfoDto;
+      entries: MixDraggedEntry[];
+      conflictingNames: string[];
+    };
 
 interface PendingMixDelete {
   targetArchive: MixInfoDto;
   entries: MixEntryDto[];
+}
+
+interface PendingMixRename {
+  targetArchive: MixInfoDto;
+  entry: MixEntryDto;
 }
 
 type PaneHistoryEntry =
@@ -123,7 +146,14 @@ interface DualMixPaneProps {
   onNavigateToWindowsFolder: (folderPath: string) => void;
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
   onRequestDeleteEntries: (pending: PendingMixDelete) => void;
+  onRequestRenameEntry: (pending: PendingMixRename) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
+  onCommitCopyFromMix: (
+    sourceMixId: number,
+    entries: MixDraggedEntry[],
+    targetArchive: MixInfoDto,
+  ) => Promise<void>;
+  onCommitDuplicateEntries: (targetArchive: MixInfoDto, entryIds: number[]) => Promise<void>;
   isMutatingArchive: boolean;
 }
 
@@ -151,7 +181,10 @@ function DualMixPane({
   onNavigateToWindowsFolder,
   onRequestOverwrite,
   onRequestDeleteEntries,
+  onRequestRenameEntry,
   onCommitInsert,
+  onCommitCopyFromMix,
+  onCommitDuplicateEntries,
   isMutatingArchive,
 }: DualMixPaneProps) {
   const gameDir = useGameStore((state) => state.gameDir);
@@ -160,6 +193,10 @@ function DualMixPane({
   const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
   const closeMix = useMixStore((state) => state.closeMix);
   const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
+  const explorerClipboard = useMixStore((state) => state.explorerClipboard);
+  const setExplorerClipboard = useMixStore((state) => state.setExplorerClipboard);
+  const favoriteFolders = useMixStore((state) => state.favoriteFolders);
+  const toggleFavoritePath = useMixStore((state) => state.toggleFavoritePath);
 
   const loadPaletteFromMix = usePaletteStore((state) => state.loadPaletteFromMix);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
@@ -246,6 +283,14 @@ function DualMixPane({
   const parentNavigationLabel =
     localStack.length > 1 ? localStack[localStack.length - 2].name : originFolderPath;
   const hasPendingPathEdit = pathInput.trim() !== displayPath.trim();
+  const isCurrentMixFavorited = useMemo(() => {
+    const archivePath = activeArchive?.path;
+    if (!archivePath) return false;
+    const targetKey = normalizeComparablePath(archivePath);
+    return favoriteFolders.some(
+      (favorite) => normalizeComparablePath(favorite.path) === targetKey,
+    );
+  }, [activeArchive?.path, favoriteFolders]);
 
   /** Prompts for a host Windows folder and switches this pane to folder browsing mode. */
   async function handleChooseFolder() {
@@ -547,10 +592,138 @@ function DualMixPane({
     onRequestDeleteEntries({ targetArchive: activeArchive, entries: entriesToDelete });
   }
 
-  /** Highlights the MIX pane when internal Windows files are dragged over it. */
+  /** Stores selected MIX entries in the shared Explorer clipboard for cross-pane paste. */
+  function handleCopyEntries(entriesToCopy: MixEntryDto[]) {
+    if (!activeArchive || entriesToCopy.length === 0) return;
+    setExplorerClipboard({
+      source: "mix",
+      mixId: activeArchive.mixId,
+      entries: entriesToCopy.map((entry) => ({
+        entryId: entry.id,
+        name: getSuggestedExtractFilename(entry),
+      })),
+    });
+    addLog(
+      "info",
+      "MIX",
+      `${entriesToCopy.length} entrada(s) de "${activeArchive.name}" copiada(s) para a área de transferência.`,
+    );
+  }
+
+  /** Pastes Windows files or MIX entries from the shared clipboard into the active MIX archive. */
+  async function handlePaste() {
+    if (!activeArchive || !explorerClipboard) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+      );
+      return;
+    }
+
+    if (explorerClipboard.source === "windows-files") {
+      const existingNames = new Set(
+        activeArchive.entries
+          .map((entry) => entry.name?.toLowerCase())
+          .filter((name): name is string => Boolean(name)),
+      );
+      const conflictingNames = explorerClipboard.files
+        .filter((file) => existingNames.has(file.name.toLowerCase()))
+        .map((file) => file.name);
+
+      if (conflictingNames.length > 0) {
+        onRequestOverwrite({
+          kind: "windows-files",
+          targetArchive: activeArchive,
+          files: explorerClipboard.files,
+          conflictingNames,
+        });
+        return;
+      }
+
+      await onCommitInsert(activeArchive, explorerClipboard.files);
+      return;
+    }
+
+    if (explorerClipboard.mixId === activeArchive.mixId) {
+      await onCommitDuplicateEntries(
+        activeArchive,
+        explorerClipboard.entries.map((entry) => entry.entryId),
+      );
+      return;
+    }
+
+    const existingIds = new Set(activeArchive.entries.map((entry) => entry.id));
+    const existingNames = new Set(
+      activeArchive.entries
+        .map((entry) => entry.name?.toLowerCase())
+        .filter((name): name is string => Boolean(name)),
+    );
+    const conflictingNames = explorerClipboard.entries
+      .filter(
+        (entry) =>
+          existingIds.has(entry.entryId) || existingNames.has(entry.name.toLowerCase()),
+      )
+      .map((entry) => entry.name);
+
+    if (conflictingNames.length > 0) {
+      onRequestOverwrite({
+        kind: "mix-entries",
+        sourceMixId: explorerClipboard.mixId,
+        targetArchive: activeArchive,
+        entries: explorerClipboard.entries,
+        conflictingNames,
+      });
+      return;
+    }
+
+    await onCommitCopyFromMix(explorerClipboard.mixId, explorerClipboard.entries, activeArchive);
+  }
+
+  /** Duplicates the selected entries inside the active MIX archive on disk. */
+  async function handleDuplicateEntries(entriesToDuplicate: MixEntryDto[]) {
+    if (!activeArchive || entriesToDuplicate.length === 0) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        `Não é possível duplicar entradas diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+      );
+      return;
+    }
+    await onCommitDuplicateEntries(
+      activeArchive,
+      entriesToDuplicate.map((entry) => entry.id),
+    );
+  }
+
+  /** Opens the rename modal for a single entry inside an editable MIX archive on disk. */
+  function handleRequestRenameEntry(entry: MixEntryDto) {
+    if (!activeArchive) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        `Não é possível renomear entradas diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+      );
+      return;
+    }
+    onRequestRenameEntry({ targetArchive: activeArchive, entry });
+  }
+
+  /** Highlights the MIX pane when Windows files or entries from another MIX are dragged over it. */
   function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
     if (!activeArchive) return;
-    if (!hasExplorerDragPayload(event.dataTransfer, "windows-files")) return;
+    const isWindowsDrag = hasExplorerDragPayload(event.dataTransfer, "windows-files");
+    const isMixDrag = hasExplorerDragPayload(event.dataTransfer, "mix");
+    if (!isWindowsDrag && !isMixDrag) return;
+
+    if (isMixDrag) {
+      const activePayload = getActiveExplorerDragPayload();
+      if (activePayload?.source === "mix" && activePayload.mixId === activeArchive.mixId) return;
+    }
+
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     if (!isDragOver) setIsDragOver(true);
@@ -562,7 +735,7 @@ function DualMixPane({
     setIsDragOver(false);
   }
 
-  /** Handles Windows files dropped onto this MIX pane, checking for overwrite conflicts first. */
+  /** Handles Windows files or entries from another MIX dropped onto this pane, checking for overwrite conflicts first. */
   async function handleDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setIsDragOver(false);
@@ -570,36 +743,80 @@ function DualMixPane({
 
     const payload = parseExplorerDragPayload(event.dataTransfer);
     endExplorerDrag();
-    if (!payload || payload.source !== "windows-files") return;
+    if (!payload) return;
 
-    if (activeArchive.path === null) {
-      addLog(
-        "warning",
-        "MIX",
-        `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+    if (payload.source === "windows-files") {
+      if (activeArchive.path === null) {
+        addLog(
+          "warning",
+          "MIX",
+          `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+        );
+        return;
+      }
+
+      const existingNames = new Set(
+        activeArchive.entries
+          .map((entry) => entry.name?.toLowerCase())
+          .filter((name): name is string => Boolean(name)),
       );
+      const conflictingNames = payload.files
+        .filter((file) => existingNames.has(file.name.toLowerCase()))
+        .map((file) => file.name);
+
+      if (conflictingNames.length > 0) {
+        onRequestOverwrite({
+          kind: "windows-files",
+          targetArchive: activeArchive,
+          files: payload.files,
+          conflictingNames,
+        });
+        return;
+      }
+
+      await onCommitInsert(activeArchive, payload.files);
       return;
     }
 
-    const existingNames = new Set(
-      activeArchive.entries
-        .map((entry) => entry.name?.toLowerCase())
-        .filter((name): name is string => Boolean(name)),
-    );
-    const conflictingNames = payload.files
-      .filter((file) => existingNames.has(file.name.toLowerCase()))
-      .map((file) => file.name);
+    if (payload.source === "mix") {
+      if (payload.mixId === activeArchive.mixId) return;
 
-    if (conflictingNames.length > 0) {
-      onRequestOverwrite({
-        targetArchive: activeArchive,
-        files: payload.files,
-        conflictingNames,
-      });
-      return;
+      if (activeArchive.path === null) {
+        addLog(
+          "warning",
+          "MIX",
+          `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+        );
+        return;
+      }
+
+      /** Checks both raw Westwood IDs (covering anonymous entries) and lowercase names for conflicts. */
+      const existingIds = new Set(activeArchive.entries.map((entry) => entry.id));
+      const existingNames = new Set(
+        activeArchive.entries
+          .map((entry) => entry.name?.toLowerCase())
+          .filter((name): name is string => Boolean(name)),
+      );
+      const conflictingNames = payload.entries
+        .filter(
+          (entry) =>
+            existingIds.has(entry.entryId) || existingNames.has(entry.name.toLowerCase()),
+        )
+        .map((entry) => entry.name);
+
+      if (conflictingNames.length > 0) {
+        onRequestOverwrite({
+          kind: "mix-entries",
+          sourceMixId: payload.mixId,
+          targetArchive: activeArchive,
+          entries: payload.entries,
+          conflictingNames,
+        });
+        return;
+      }
+
+      await onCommitCopyFromMix(payload.mixId, payload.entries, activeArchive);
     }
-
-    await onCommitInsert(activeArchive, payload.files);
   }
 
   return (
@@ -646,6 +863,13 @@ function DualMixPane({
             <Archive className="h-3.5 w-3.5 text-sky-400" />
             <span>Abrir .mix</span>
           </button>
+
+          {/* custom quick shortcuts - component */}
+          <ExplorerQuickShortcutsBar
+            onSelectFolder={onNavigateToWindowsFolder}
+            onSelectMix={onOpenMixPath}
+            disabled={isBusyAction || isMutatingArchive}
+          />
         </div>
 
         {/* editable path bar & browser navigation - field */}
@@ -718,6 +942,35 @@ function DualMixPane({
               </button>
             )}
           </div>
+
+          {/* favorite mix toggle - action */}
+          <button
+            type="button"
+            onClick={() => {
+              if (activeArchive?.path) toggleFavoritePath(activeArchive.path, "mix");
+            }}
+            disabled={!activeArchive?.path}
+            title={
+              !activeArchive?.path
+                ? "Apenas arquivos .mix em disco podem ser favoritados"
+                : isCurrentMixFavorited
+                  ? "Remover .mix dos favoritos"
+                  : "Adicionar .mix aos favoritos"
+            }
+            aria-label={
+              isCurrentMixFavorited
+                ? "Remover .mix dos favoritos"
+                : "Adicionar .mix aos favoritos"
+            }
+            aria-pressed={isCurrentMixFavorited}
+            className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                isCurrentMixFavorited ? "fill-amber-400 text-amber-400" : ""
+              }`}
+            />
+          </button>
         </div>
 
         {/* quick open mix switcher - field */}
@@ -852,6 +1105,7 @@ function DualMixPane({
           selectedEntryIds={selectedEntryIdSet}
           parentArchiveName={parentNavigationLabel}
           canDeleteEntries={activeArchive.path !== null}
+          canPaste={explorerClipboard !== null && activeArchive.path !== null}
           onNavigateUp={handleNavigateUp}
           onRowClick={handleRowClick}
           onContextMenuEntry={handleContextMenuEntry}
@@ -860,6 +1114,10 @@ function DualMixPane({
           onExtractEntry={handleExtractEntry}
           onExtractEntries={(batch) => void handleExtractEntries(batch)}
           onDeleteEntries={handleRequestDeleteEntries}
+          onCopyEntries={handleCopyEntries}
+          onPaste={() => void handlePaste()}
+          onDuplicateEntries={(batch) => void handleDuplicateEntries(batch)}
+          onRenameEntry={handleRequestRenameEntry}
         />
       )}
 
@@ -895,13 +1153,20 @@ interface ExplorerPaneContainerProps {
   initialWindowsPath: string | null;
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
   onRequestDeleteEntries: (pending: PendingMixDelete) => void;
+  onRequestRenameEntry: (pending: PendingMixRename) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
+  onCommitCopyFromMix: (
+    sourceMixId: number,
+    entries: MixDraggedEntry[],
+    targetArchive: MixInfoDto,
+  ) => Promise<void>;
+  onCommitDuplicateEntries: (targetArchive: MixInfoDto, entryIds: number[]) => Promise<void>;
   isMutatingArchive: boolean;
 }
 
 /**
  * Single side of the Dual Explorer with focus tracking, per-pane browser history (Back/Forward + mouse buttons),
- * sidebar MIX assignment sync, and seamless switching between Windows Folder and MIX Archive modes.
+ * sidebar MIX/folder assignment sync, and seamless switching between Windows Folder and MIX Archive modes.
  */
 function ExplorerPaneContainer({
   paneId,
@@ -910,7 +1175,10 @@ function ExplorerPaneContainer({
   initialWindowsPath,
   onRequestOverwrite,
   onRequestDeleteEntries,
+  onRequestRenameEntry,
   onCommitInsert,
+  onCommitCopyFromMix,
+  onCommitDuplicateEntries,
   isMutatingArchive,
 }: ExplorerPaneContainerProps) {
   const archives = useMixStore((state) => state.archives);
@@ -919,6 +1187,7 @@ function ExplorerPaneContainer({
   const setFocusedDualPane = useMixStore((state) => state.setFocusedDualPane);
   const assignMixToPane = useMixStore((state) => state.assignMixToPane);
   const paneAssignment = useMixStore((state) => state.dualPaneAssignments[paneId]);
+  const paneFolderAssignment = useMixStore((state) => state.dualPaneFolderAssignments[paneId]);
   const activeFilters = useMixStore((state) => state.dualPaneFilters[paneId]);
   const toggleDualPaneFilter = useMixStore((state) => state.toggleDualPaneFilter);
   const paneSort = useMixStore((state) => state.dualPaneSorts[paneId]);
@@ -1027,20 +1296,34 @@ function ExplorerPaneContainer({
     applyHistoryEntry(targetEntry);
   }, [applyHistoryEntry, history.entries, history.index]);
 
-  /** Applies sidebar MIX selections exclusively to this pane when its assignment sequence advances. */
+  /** Applies sidebar MIX or folder assignments to this pane based on the highest monotonic sequence. */
   useEffect(() => {
-    if (!paneAssignment || paneAssignment.seq === lastProcessedSeqRef.current) return;
-    const assignedArchive = archives[paneAssignment.mixId];
-    if (!assignedArchive) return;
+    const mixSeq = paneAssignment?.seq ?? 0;
+    const folderSeq = paneFolderAssignment?.seq ?? 0;
+    const latestSeq = Math.max(mixSeq, folderSeq);
+    if (latestSeq <= lastProcessedSeqRef.current) return;
 
-    lastProcessedSeqRef.current = paneAssignment.seq;
-    const nextStack = [{ mixId: assignedArchive.mixId, name: assignedArchive.name }];
-    const nextOrigin = getParentDirectoryPath(assignedArchive.path);
-    setMode("mix");
-    setLocalStack(nextStack);
-    setOriginFolderPath(nextOrigin);
-    pushHistory({ mode: "mix", stack: nextStack, originFolderPath: nextOrigin });
-  }, [archives, paneAssignment, pushHistory]);
+    if (folderSeq > mixSeq && paneFolderAssignment) {
+      lastProcessedSeqRef.current = folderSeq;
+      setWindowsPath(paneFolderAssignment.path);
+      setMode("windows");
+      pushHistory({ mode: "windows", windowsPath: paneFolderAssignment.path });
+      return;
+    }
+
+    if (paneAssignment) {
+      const assignedArchive = archives[paneAssignment.mixId];
+      if (!assignedArchive) return;
+
+      lastProcessedSeqRef.current = mixSeq;
+      const nextStack = [{ mixId: assignedArchive.mixId, name: assignedArchive.name }];
+      const nextOrigin = getParentDirectoryPath(assignedArchive.path);
+      setMode("mix");
+      setLocalStack(nextStack);
+      setOriginFolderPath(nextOrigin);
+      pushHistory({ mode: "mix", stack: nextStack, originFolderPath: nextOrigin });
+    }
+  }, [archives, paneAssignment, paneFolderAssignment, pushHistory]);
 
   /** Clears the local MIX stack when its root archive has been closed elsewhere. */
   useEffect(() => {
@@ -1250,7 +1533,10 @@ function ExplorerPaneContainer({
             onNavigateToWindowsFolder={handleNavigateToWindowsFolder}
             onRequestOverwrite={onRequestOverwrite}
             onRequestDeleteEntries={onRequestDeleteEntries}
+            onRequestRenameEntry={onRequestRenameEntry}
             onCommitInsert={onCommitInsert}
+            onCommitCopyFromMix={onCommitCopyFromMix}
+            onCommitDuplicateEntries={onCommitDuplicateEntries}
             isMutatingArchive={isMutatingArchive}
           />
         )}
@@ -1273,7 +1559,28 @@ export function DualExplorerView() {
 
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingMixOverwrite | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingMixDelete | null>(null);
+  const [pendingRename, setPendingRename] = useState<PendingMixRename | null>(null);
+  const [renameInputValue, setRenameInputValue] = useState("");
   const [isMutatingArchive, setIsMutatingArchive] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
+
+  /** Focuses and selects the filename stem when the MIX entry rename modal opens. */
+  useEffect(() => {
+    if (!pendingRename) return;
+    const inputElement = renameInputRef.current;
+    if (!inputElement) return;
+    inputElement.focus();
+    const initialName = getSuggestedExtractFilename(pendingRename.entry);
+    const dotIndex = initialName.lastIndexOf(".");
+    if (dotIndex > 0) inputElement.setSelectionRange(0, dotIndex);
+    else inputElement.select();
+  }, [pendingRename]);
+
+  /** Opens the MIX entry rename modal pre-filled with the current or suggested filename. */
+  function handleRequestRenameEntry(pending: PendingMixRename) {
+    setPendingRename(pending);
+    setRenameInputValue(getSuggestedExtractFilename(pending.entry));
+  }
 
   /** Executes atomic `mix_insert_files` and refreshes the shared MIX store state. */
   async function handleCommitInsert(targetArchive: MixInfoDto, files: WindowsDraggedFile[]) {
@@ -1302,6 +1609,43 @@ export function DualExplorerView() {
         "error",
         "MIX",
         `Falha ao inserir arquivos em "${targetArchive.name}": ${String(error)}`,
+      );
+    } finally {
+      setIsMutatingArchive(false);
+    }
+  }
+
+  /** Executes atomic `mix_copy_entries` and refreshes the shared MIX store state. */
+  async function handleCommitCopyFromMix(
+    sourceMixId: number,
+    entries: MixDraggedEntry[],
+    targetArchive: MixInfoDto,
+  ) {
+    setIsMutatingArchive(true);
+    try {
+      const updatedArchive = await mixCopyEntries(
+        sourceMixId,
+        entries.map((entry) => entry.entryId),
+        targetArchive.mixId,
+      );
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      addLog(
+        "success",
+        "MIX",
+        `${entries.length} entrada(s) copiada(s) para "${updatedArchive.name}" (${updatedArchive.entries.length} entradas).`,
+      );
+      if (targetArchive.isEncrypted)
+        addLog(
+          "warning",
+          "MIX",
+          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+        );
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        `Falha ao copiar entradas para "${targetArchive.name}": ${String(error)}`,
       );
     } finally {
       setIsMutatingArchive(false);
@@ -1341,6 +1685,72 @@ export function DualExplorerView() {
     }
   }
 
+  /** Executes atomic `mix_duplicate_entries` and refreshes the shared MIX store state. */
+  async function handleCommitDuplicateEntries(targetArchive: MixInfoDto, entryIds: number[]) {
+    if (entryIds.length === 0) return;
+    setIsMutatingArchive(true);
+    try {
+      const updatedArchive = await mixDuplicateEntries(targetArchive.mixId, entryIds);
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      addLog(
+        "success",
+        "MIX",
+        `${entryIds.length} cópia(s) criada(s) em "${updatedArchive.name}" (${updatedArchive.entries.length} entradas).`,
+      );
+      if (targetArchive.isEncrypted)
+        addLog(
+          "warning",
+          "MIX",
+          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+        );
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        `Falha ao duplicar entradas em "${targetArchive.name}": ${String(error)}`,
+      );
+    } finally {
+      setIsMutatingArchive(false);
+    }
+  }
+
+  /** Executes atomic `mix_rename_entry` and refreshes the shared MIX store state. */
+  async function handleCommitRenameEntry(
+    targetArchive: MixInfoDto,
+    entry: MixEntryDto,
+    newName: string,
+  ) {
+    const trimmedName = newName.trim();
+    if (trimmedName.length === 0) return;
+
+    setIsMutatingArchive(true);
+    try {
+      const updatedArchive = await mixRenameEntry(targetArchive.mixId, entry.id, trimmedName);
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      addLog(
+        "success",
+        "MIX",
+        `Entrada "${getEntryDisplayName(entry)}" renomeada para "${trimmedName}" em "${updatedArchive.name}".`,
+      );
+      if (targetArchive.isEncrypted)
+        addLog(
+          "warning",
+          "MIX",
+          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+        );
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        `Falha ao renomear entrada em "${targetArchive.name}": ${String(error)}`,
+      );
+    } finally {
+      setIsMutatingArchive(false);
+    }
+  }
+
   return (
     <div className="flex h-full flex-col bg-zinc-950">
       <ResizablePanelGroup orientation="horizontal">
@@ -1353,7 +1763,10 @@ export function DualExplorerView() {
             initialWindowsPath={gameDir}
             onRequestOverwrite={setPendingOverwrite}
             onRequestDeleteEntries={setPendingDelete}
+            onRequestRenameEntry={handleRequestRenameEntry}
             onCommitInsert={handleCommitInsert}
+            onCommitCopyFromMix={handleCommitCopyFromMix}
+            onCommitDuplicateEntries={handleCommitDuplicateEntries}
             isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
@@ -1369,7 +1782,10 @@ export function DualExplorerView() {
             initialWindowsPath={gameDir}
             onRequestOverwrite={setPendingOverwrite}
             onRequestDeleteEntries={setPendingDelete}
+            onRequestRenameEntry={handleRequestRenameEntry}
             onCommitInsert={handleCommitInsert}
+            onCommitCopyFromMix={handleCommitCopyFromMix}
+            onCommitDuplicateEntries={handleCommitDuplicateEntries}
             isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
@@ -1420,7 +1836,14 @@ export function DualExplorerView() {
                 onClick={() => {
                   const pending = pendingOverwrite;
                   setPendingOverwrite(null);
-                  void handleCommitInsert(pending.targetArchive, pending.files);
+                  if (pending.kind === "windows-files")
+                    void handleCommitInsert(pending.targetArchive, pending.files);
+                  else
+                    void handleCommitCopyFromMix(
+                      pending.sourceMixId,
+                      pending.entries,
+                      pending.targetArchive,
+                    );
                 }}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
               >
@@ -1482,6 +1905,88 @@ export function DualExplorerView() {
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
                 Excluir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* rename mix entry modal - component */}
+      {pendingRename && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dual-explorer-rename-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <Pencil className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="dual-explorer-rename-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                Renomear entrada em {pendingRename.targetArchive.name}
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <label
+                htmlFor="dual-explorer-rename-input"
+                className="block text-[11px] text-zinc-400"
+              >
+                Novo nome para{" "}
+                <span className="font-mono text-zinc-200">
+                  {getEntryDisplayName(pendingRename.entry)}
+                </span>
+                :
+              </label>
+              <input
+                ref={renameInputRef}
+                id="dual-explorer-rename-input"
+                type="text"
+                value={renameInputValue}
+                onChange={(event) => setRenameInputValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    const trimmed = renameInputValue.trim();
+                    if (trimmed.length === 0) return;
+                    const pending = pendingRename;
+                    setPendingRename(null);
+                    if (trimmed !== getEntryDisplayName(pending.entry))
+                      void handleCommitRenameEntry(pending.targetArchive, pending.entry, trimmed);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setPendingRename(null);
+                  }
+                }}
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingRename(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={renameInputValue.trim().length === 0}
+                onClick={() => {
+                  const trimmed = renameInputValue.trim();
+                  if (trimmed.length === 0) return;
+                  const pending = pendingRename;
+                  setPendingRename(null);
+                  if (trimmed !== getEntryDisplayName(pending.entry))
+                    void handleCommitRenameEntry(pending.targetArchive, pending.entry, trimmed);
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                Renomear
               </button>
             </div>
           </div>

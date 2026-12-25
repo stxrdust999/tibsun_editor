@@ -6,6 +6,7 @@ import {
   Columns2,
   Download,
   ExternalLink,
+  Folder,
   FolderDown,
   FolderOpen,
   Gamepad2,
@@ -14,10 +15,13 @@ import {
   Loader2,
   Lock,
   PackagePlus,
+  Plus,
   Search,
   ShieldCheck,
+  Star,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
@@ -43,7 +47,7 @@ import {
   vxlOpenFromMix,
 } from "../../services/tauri/commands";
 import { useGameStore } from "../../stores/useGameStore";
-import { useMixStore } from "../../stores/useMixStore";
+import { type FavoriteFolderItem, useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type { MixEntryDto, MixInfoDto } from "../../types/ipc";
@@ -108,6 +112,7 @@ export function MixExplorer() {
   const focusedDualPane = useMixStore((state) => state.focusedDualPane);
   const dualPaneAssignments = useMixStore((state) => state.dualPaneAssignments);
   const dualPreviewAsset = useMixStore((state) => state.dualPreviewAsset);
+  const favoriteFolders = useMixStore((state) => state.favoriteFolders);
   const sidebarFilters = useMixStore((state) => state.sidebarFilters);
   const toggleSidebarFilter = useMixStore((state) => state.toggleSidebarFilter);
   const openMixFile = useMixStore((state) => state.openMixFile);
@@ -115,6 +120,10 @@ export function MixExplorer() {
   const navigateToStackIndex = useMixStore((state) => state.navigateToStackIndex);
   const focusRootMix = useMixStore((state) => state.focusRootMix);
   const assignMixToFocusedPane = useMixStore((state) => state.assignMixToFocusedPane);
+  const assignFolderToFocusedPane = useMixStore((state) => state.assignFolderToFocusedPane);
+  const addFavoritePath = useMixStore((state) => state.addFavoritePath);
+  const removeFavoritePath = useMixStore((state) => state.removeFavoritePath);
+  const addQuickShortcut = useMixStore((state) => state.addQuickShortcut);
   const selectEntry = useMixStore((state) => state.selectEntry);
   const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
   const closeMix = useMixStore((state) => state.closeMix);
@@ -143,6 +152,7 @@ export function MixExplorer() {
   const [anchorEntryId, setAnchorEntryId] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<ExplorerViewMode>("list");
   const [isPackModalOpen, setIsPackModalOpen] = useState(false);
+  const [isFavoritesExpanded, setIsFavoritesExpanded] = useState(true);
   const [isGameDirExpanded, setIsGameDirExpanded] = useState(true);
   const [isRootsExpanded, setIsRootsExpanded] = useState(true);
   const [isBusyAction, setIsBusyAction] = useState(false);
@@ -254,6 +264,28 @@ export function MixExplorer() {
   async function handleOpenGameDirMix(fullPath: string) {
     const opened = await openMixFile(fullPath);
     if (opened && isDualExplorerActive) assignMixToFocusedPane(opened.mixId);
+  }
+
+  /** Prompts for a host directory and adds it to the persisted Favorites drawer. */
+  async function handleAddFavoriteFolder(event: React.MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    const chosenDirectory = await openDirectoryDialog({
+      title: "Adicionar pasta aos favoritos",
+    });
+    if (!chosenDirectory) return;
+    addFavoritePath(chosenDirectory, "folder");
+  }
+
+  /** Opens a favorite `.mix` archive or routes a favorite folder into the focused Dual Explorer pane. */
+  async function handleActivateFavorite(item: FavoriteFolderItem) {
+    if (item.kind === "mix") {
+      const opened = await openMixFile(item.path);
+      if (opened && isDualExplorerActive) assignMixToFocusedPane(opened.mixId);
+      return;
+    }
+
+    if (!isDualExplorerActive) openDualExplorerTab();
+    assignFolderToFocusedPane(item.path);
   }
 
   /** Focuses a root archive in the sidebar or assigns it to the active Dual Explorer pane. */
@@ -730,6 +762,94 @@ export function MixExplorer() {
         </div>
       ) : (
       <>
+      {/* favorites drawer - section */}
+      <div className="border-b border-zinc-800 bg-zinc-900/30">
+        <div className="flex items-center justify-between gap-1 px-2.5 py-1.5">
+          <button
+            type="button"
+            onClick={() => setIsFavoritesExpanded((expanded) => !expanded)}
+            className="flex min-w-0 flex-1 items-center gap-1 text-[10px] font-semibold tracking-wider text-zinc-400 uppercase hover:text-zinc-200"
+          >
+            {isFavoritesExpanded ? (
+              <ChevronDown className="h-3 w-3 shrink-0" />
+            ) : (
+              <ChevronRight className="h-3 w-3 shrink-0" />
+            )}
+            <Star className="h-3 w-3 shrink-0 text-amber-400" />
+            <span className="truncate">Favoritos</span>
+            <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+              ({favoriteFolders.length})
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={(event) => void handleAddFavoriteFolder(event)}
+            title="Adicionar pasta aos favoritos"
+            aria-label="Adicionar pasta aos favoritos"
+            className="inline-flex shrink-0 items-center justify-center rounded p-0.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        </div>
+
+        {isFavoritesExpanded && (
+          <div className={`overflow-y-auto pb-1 ${isDualExplorerActive ? "max-h-48" : "max-h-36"}`}>
+            {favoriteFolders.length === 0 ? (
+              <p className="px-2.5 py-1.5 text-[11px] text-zinc-500">
+                Clique na estrela do caminho para favoritar pastas ou .mix.
+              </p>
+            ) : (
+              favoriteFolders.map((item) => (
+                <ContextMenu key={item.id}>
+                  <ContextMenuTrigger>
+                    <button
+                      type="button"
+                      onClick={() => void handleActivateFavorite(item)}
+                      title={item.path}
+                      className="flex w-full items-center gap-1.5 px-2.5 py-1 text-left text-xs text-zinc-300 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    >
+                      {item.kind === "mix" ? (
+                        <Archive className="h-3.5 w-3.5 shrink-0 text-sky-400/80" />
+                      ) : (
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate font-medium">{item.label}</span>
+                    </button>
+                  </ContextMenuTrigger>
+
+                  <ContextMenuContent>
+                    <ContextMenuItem onClick={() => void handleActivateFavorite(item)}>
+                      <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+                      <span>Abrir no painel focado</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onClick={() =>
+                        addQuickShortcut({
+                          path: item.path,
+                          label: item.label,
+                          kind: item.kind,
+                        })
+                      }
+                    >
+                      <Zap className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Adicionar aos atalhos rápidos</span>
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      variant="destructive"
+                      onClick={() => removeFavoritePath(item.path)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remover dos favoritos</span>
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
       {/* game directory mix list - section */}
       <div className="border-b border-zinc-800 bg-zinc-900/30">
         <button

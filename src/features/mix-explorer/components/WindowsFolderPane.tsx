@@ -6,6 +6,9 @@ import {
   ArrowRight,
   ArrowUp,
   ClipboardCopy,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   CornerDownLeft,
   CornerLeftUp,
   ExternalLink,
@@ -13,8 +16,10 @@ import {
   FolderOpen,
   Gamepad2,
   Loader2,
+  Pencil,
   RefreshCw,
   Search,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -27,6 +32,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { Kbd } from "@/components/ui/kbd";
 import {
   Tooltip,
   TooltipContent,
@@ -34,8 +40,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  fsCopyFiles,
   fsDeleteFiles,
+  fsDuplicateFiles,
   fsListDirectory,
+  fsRenameEntry,
   iniOpenFile,
   mixExtractEntries,
   openDirectoryDialog,
@@ -58,6 +67,7 @@ import {
   MIX_FILTER_CHIPS,
   type MixFilterKind,
 } from "../utils/mixHelpers";
+import { ExplorerQuickShortcutsBar } from "./ExplorerQuickShortcutsBar";
 import { MixEntryIcon } from "./MixEntryIcon";
 
 export type { ExplorerSortDirection, ExplorerSortField };
@@ -183,6 +193,15 @@ export function ExplorerSortControl({
   );
 }
 
+/** Normalizes a filesystem path into a separator- and case-insensitive key for favorite matching. */
+export function normalizeComparablePath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed) return "";
+  if (/^[\\/]+$/.test(trimmed)) return "/";
+  if (/^[a-zA-Z]:[\\/]*$/.test(trimmed)) return `${trimmed.slice(0, 2).toLowerCase()}/`;
+  return trimmed.replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+}
+
 /** Joins a base directory path and child segment using the directory's native separator. */
 export function joinFsPath(directoryPath: string, childName: string): string {
   const separator = directoryPath.includes("\\") ? "\\" : "/";
@@ -252,6 +271,11 @@ export function startExplorerDrag(
 /** Clears the in-memory drag payload when an internal drag gesture ends. */
 export function endExplorerDrag(): void {
   activeExplorerDragPayload = null;
+}
+
+/** Returns the normalized in-memory drag payload currently active, or `null` when idle. */
+export function getActiveExplorerDragPayload(): NormalizedExplorerDragPayload | null {
+  return normalizeDragPayload(activeExplorerDragPayload);
 }
 
 /** Returns true when an internal explorer drag compatible with `expectedSource` is active. */
@@ -355,6 +379,10 @@ export function WindowsFolderPane({
   const gameDir = useGameStore((state) => state.gameDir);
   const openMixFile = useMixStore((state) => state.openMixFile);
   const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
+  const explorerClipboard = useMixStore((state) => state.explorerClipboard);
+  const setExplorerClipboard = useMixStore((state) => state.setExplorerClipboard);
+  const favoriteFolders = useMixStore((state) => state.favoriteFolders);
+  const toggleFavoritePath = useMixStore((state) => state.toggleFavoritePath);
   const loadPaletteFile = usePaletteStore((state) => state.loadPaletteFile);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
@@ -378,6 +406,13 @@ export function WindowsFolderPane({
   const [isDragOver, setIsDragOver] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [pendingDeleteFiles, setPendingDeleteFiles] = useState<FsEntryDto[] | null>(null);
+  const [pendingRenameEntry, setPendingRenameEntry] = useState<FsEntryDto | null>(null);
+  const [renameInputValue, setRenameInputValue] = useState("");
+  const [pendingPasteOverwrite, setPendingPasteOverwrite] = useState<{
+    files: WindowsDraggedFile[];
+    conflictingNames: string[];
+  } | null>(null);
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeFilters =
     controlledFilters !== undefined && onToggleFilter !== undefined
@@ -736,15 +771,236 @@ export function WindowsFolderPane({
     }
   }
 
-  /** Handles `Ctrl+A` / `Cmd+A` to select all visible files in the current folder. */
+  /** Focuses and selects the filename stem when the rename modal opens. */
+  useEffect(() => {
+    if (!pendingRenameEntry) return;
+    const inputElement = renameInputRef.current;
+    if (!inputElement) return;
+    inputElement.focus();
+    const dotIndex = pendingRenameEntry.isDir ? -1 : pendingRenameEntry.name.lastIndexOf(".");
+    if (dotIndex > 0) inputElement.setSelectionRange(0, dotIndex);
+    else inputElement.select();
+  }, [pendingRenameEntry]);
+
+  const isCurrentFolderFavorited = useMemo(() => {
+    if (!currentPath) return false;
+    const currentKey = normalizeComparablePath(currentPath);
+    return favoriteFolders.some(
+      (favorite) => normalizeComparablePath(favorite.path) === currentKey,
+    );
+  }, [currentPath, favoriteFolders]);
+
+  const selectedEntries = useMemo(
+    () => filteredEntries.filter((entry) => selectedPathSet.has(entry.path)),
+    [filteredEntries, selectedPathSet],
+  );
+  const selectedFiles = useMemo(
+    () => selectedEntries.filter((entry) => !entry.isDir),
+    [selectedEntries],
+  );
+  const selectedFileCount = selectedFiles.length;
+
+  /** Stores selected regular host files in the shared Explorer clipboard. */
+  function handleCopyFiles(files: FsEntryDto[]) {
+    if (!currentPath) return;
+    const regularFiles = files.filter((file) => !file.isDir);
+    if (regularFiles.length === 0) return;
+
+    setExplorerClipboard({
+      source: "windows-files",
+      sourceDir: currentPath,
+      files: regularFiles.map((file) => ({ name: file.name, path: file.path })),
+    });
+    addLog(
+      "info",
+      "Pasta",
+      `${regularFiles.length} arquivo(s) copiado(s) para a área de transferência.`,
+    );
+  }
+
+  /** Duplicates regular host files in place inside the current directory via `fs_duplicate_files`. */
+  async function handleDuplicateFiles(files: FsEntryDto[]) {
+    if (!currentPath) return;
+    const regularFiles = files.filter((file) => !file.isDir);
+    if (regularFiles.length === 0) return;
+
+    setIsBusyAction(true);
+    try {
+      const createdPaths = await fsDuplicateFiles(regularFiles.map((file) => file.path));
+      addLog(
+        "success",
+        "Pasta",
+        `${createdPaths.length} cópia(s) criada(s) em "${currentPath}".`,
+      );
+      await loadDirectory(currentPath);
+    } catch (error) {
+      addLog("error", "Pasta", `Falha ao duplicar arquivo(s): ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Copies host files from the clipboard into the current directory and reloads the listing. */
+  async function commitCopyWindowsFiles(files: WindowsDraggedFile[]) {
+    if (!currentPath || files.length === 0) return;
+    setIsBusyAction(true);
+    try {
+      const copiedCount = await fsCopyFiles(
+        files.map((file) => file.path),
+        currentPath,
+      );
+      addLog("success", "Pasta", `${copiedCount} arquivo(s) colado(s) em "${currentPath}".`);
+      await loadDirectory(currentPath);
+    } catch (error) {
+      addLog("error", "Pasta", `Falha ao colar arquivo(s): ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Pastes clipboard items from either Windows folders or an open MIX archive into this directory. */
+  async function handlePaste() {
+    if (!currentPath || !explorerClipboard) return;
+
+    if (explorerClipboard.source === "windows-files") {
+      if (
+        normalizeComparablePath(explorerClipboard.sourceDir) ===
+        normalizeComparablePath(currentPath)
+      ) {
+        setIsBusyAction(true);
+        try {
+          const createdPaths = await fsDuplicateFiles(
+            explorerClipboard.files.map((file) => file.path),
+          );
+          addLog(
+            "success",
+            "Pasta",
+            `${createdPaths.length} cópia(s) criada(s) em "${currentPath}".`,
+          );
+          await loadDirectory(currentPath);
+        } catch (error) {
+          addLog("error", "Pasta", `Falha ao duplicar arquivo(s): ${String(error)}`);
+        } finally {
+          setIsBusyAction(false);
+        }
+        return;
+      }
+
+      const existingNames = new Set(
+        (listing?.entries ?? []).map((entry) => entry.name.toLowerCase()),
+      );
+      const conflictingNames = explorerClipboard.files
+        .filter((file) => existingNames.has(file.name.toLowerCase()))
+        .map((file) => file.name);
+
+      if (conflictingNames.length > 0) {
+        setPendingPasteOverwrite({ files: explorerClipboard.files, conflictingNames });
+        return;
+      }
+
+      await commitCopyWindowsFiles(explorerClipboard.files);
+      return;
+    }
+
+    const entryIds = explorerClipboard.entries.map((entry) => entry.entryId);
+    setIsBusyAction(true);
+    try {
+      const extractedCount = await mixExtractEntries(
+        explorerClipboard.mixId,
+        entryIds,
+        currentPath,
+      );
+      addLog(
+        "success",
+        "MIX",
+        `${extractedCount} entrada(s) colada(s) em "${currentPath}".`,
+      );
+      await loadDirectory(currentPath);
+    } catch (error) {
+      addLog("error", "MIX", `Falha ao colar entrada(s) do MIX: ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Opens the rename modal pre-filled with the selected file or directory name. */
+  function handleOpenRenameModal(entry: FsEntryDto) {
+    setPendingRenameEntry(entry);
+    setRenameInputValue(entry.name);
+  }
+
+  /** Commits the host filesystem rename via `fs_rename_entry` and reloads the folder. */
+  async function handleConfirmRename() {
+    if (!pendingRenameEntry || !currentPath) return;
+    const trimmedName = renameInputValue.trim();
+    if (trimmedName.length === 0) return;
+
+    const targetEntry = pendingRenameEntry;
+    setPendingRenameEntry(null);
+    if (trimmedName === targetEntry.name) return;
+
+    setIsBusyAction(true);
+    try {
+      await fsRenameEntry(targetEntry.path, trimmedName);
+      addLog("success", "Pasta", `"${targetEntry.name}" renomeado para "${trimmedName}".`);
+      await loadDirectory(currentPath);
+    } catch (error) {
+      addLog("error", "Pasta", `Falha ao renomear "${targetEntry.name}": ${String(error)}`);
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Handles keyboard shortcuts (`Ctrl+A`, `Ctrl+C`, `Ctrl+V`, `Ctrl+D`, `F2`, `Delete`) on the folder list. */
   function handleListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+    const targetTag = (event.target as HTMLElement | null)?.tagName;
+    if (targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT") return;
+
+    const isModifier = event.ctrlKey || event.metaKey;
+    const lowerKey = event.key.toLowerCase();
+
+    if (isModifier && lowerKey === "a") {
       event.preventDefault();
       const allFilePaths = filteredEntries
         .filter((entry) => !entry.isDir)
         .map((entry) => entry.path);
       setSelectedPaths(allFilePaths);
       setAnchorPath(allFilePaths[0] ?? null);
+      return;
+    }
+
+    if (isModifier && lowerKey === "c") {
+      if (selectedFiles.length === 0) return;
+      event.preventDefault();
+      handleCopyFiles(selectedFiles);
+      return;
+    }
+
+    if (isModifier && lowerKey === "v") {
+      if (!explorerClipboard) return;
+      event.preventDefault();
+      void handlePaste();
+      return;
+    }
+
+    if (isModifier && lowerKey === "d") {
+      if (selectedFiles.length === 0) return;
+      event.preventDefault();
+      void handleDuplicateFiles(selectedFiles);
+      return;
+    }
+
+    if (event.key === "F2") {
+      if (selectedEntries.length !== 1) return;
+      event.preventDefault();
+      handleOpenRenameModal(selectedEntries[0]);
+      return;
+    }
+
+    if (event.key === "Delete") {
+      if (selectedFiles.length === 0) return;
+      event.preventDefault();
+      setPendingDeleteFiles(selectedFiles);
     }
   }
 
@@ -768,12 +1024,6 @@ export function WindowsFolderPane({
       setIsBusyAction(false);
     }
   }
-
-  const selectedFiles = useMemo(
-    () => filteredEntries.filter((entry) => !entry.isDir && selectedPathSet.has(entry.path)),
-    [filteredEntries, selectedPathSet],
-  );
-  const selectedFileCount = selectedFiles.length;
 
   return (
     <div
@@ -822,6 +1072,15 @@ export function WindowsFolderPane({
               <span>Abrir .mix</span>
             </button>
           )}
+
+          {/* custom quick shortcuts - component */}
+          <ExplorerQuickShortcutsBar
+            onSelectFolder={(folderPath) => void loadDirectory(folderPath)}
+            onSelectMix={(mixPath) => {
+              if (onOpenMixInPane) void onOpenMixInPane(mixPath);
+            }}
+            disabled={isLoading || isBusyAction}
+          />
         </div>
 
         {/* editable path bar & browser navigation - field */}
@@ -896,6 +1155,33 @@ export function WindowsFolderPane({
               </button>
             )}
           </div>
+
+          {/* favorite folder toggle - action */}
+          <button
+            type="button"
+            onClick={() => {
+              if (currentPath) toggleFavoritePath(currentPath, "folder");
+            }}
+            disabled={!currentPath}
+            title={
+              isCurrentFolderFavorited
+                ? "Remover pasta dos favoritos"
+                : "Adicionar pasta aos favoritos"
+            }
+            aria-label={
+              isCurrentFolderFavorited
+                ? "Remover pasta dos favoritos"
+                : "Adicionar pasta aos favoritos"
+            }
+            aria-pressed={isCurrentFolderFavorited}
+            className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
+          >
+            <Star
+              className={`h-3.5 w-3.5 ${
+                isCurrentFolderFavorited ? "fill-amber-400 text-amber-400" : ""
+              }`}
+            />
+          </button>
         </div>
 
         {/* search & filter chips - section */}
@@ -990,162 +1276,228 @@ export function WindowsFolderPane({
           aria-multiselectable="true"
           aria-label="Conteúdo da pasta"
         >
-          <div className="divide-y divide-zinc-800/60">
-            {/* parent directory row - action */}
-            {listing?.parentPath && (
-              <button
-                type="button"
-                onClick={() => loadDirectory(listing.parentPath as string)}
-                onDoubleClick={() => loadDirectory(listing.parentPath as string)}
-                title={`Voltar para ${listing.parentPath}`}
-                className="flex w-full cursor-pointer items-center gap-2 bg-zinc-900/70 px-2.5 py-1.5 text-left text-xs text-sky-300 transition-colors hover:bg-zinc-800/80 hover:text-amber-300"
-              >
-                <CornerLeftUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span className="font-mono font-semibold text-zinc-200">..</span>
-                <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">
-                  Pasta anterior
-                </span>
-              </button>
-            )}
+          <ContextMenu>
+            <ContextMenuTrigger className="flex min-h-full flex-col">
+              <div className="divide-y divide-zinc-800/60">
+                {/* parent directory row - action */}
+                {listing?.parentPath && (
+                  <button
+                    type="button"
+                    onClick={() => loadDirectory(listing.parentPath as string)}
+                    onDoubleClick={() => loadDirectory(listing.parentPath as string)}
+                    title={`Voltar para ${listing.parentPath}`}
+                    className="flex w-full cursor-pointer items-center gap-2 bg-zinc-900/70 px-2.5 py-1.5 text-left text-xs text-sky-300 transition-colors hover:bg-zinc-800/80 hover:text-amber-300"
+                  >
+                    <CornerLeftUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span className="font-mono font-semibold text-zinc-200">..</span>
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">
+                      Pasta anterior
+                    </span>
+                  </button>
+                )}
 
-            {isLoading && !listing ? (
-              <div className="flex items-center justify-center gap-2 p-6 text-xs text-zinc-500">
-                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                <span>Carregando pasta...</span>
-              </div>
-            ) : filteredEntries.length === 0 ? (
-              <div className="flex items-center justify-center p-6 text-center text-xs text-zinc-500">
-                Nenhum item encontrado nesta pasta.
-              </div>
-            ) : (
-              filteredEntries.map((entry) => {
-                const isSelected = selectedPathSet.has(entry.path);
-                return (
-                  <ContextMenu key={entry.path}>
-                    <ContextMenuTrigger>
-                      <div
-                        role="option"
-                        aria-selected={isSelected}
-                        draggable={!entry.isDir}
-                        onDragStart={(event) => handleDragStart(entry, event)}
-                        onDragEnd={endExplorerDrag}
-                        onClick={(event) => handleRowClick(entry, event)}
-                        onDoubleClick={() => handleActivateEntry(entry)}
-                        onContextMenu={() => {
-                          if (!selectedPathSet.has(entry.path)) {
-                            setSelectedPaths([entry.path]);
-                            setAnchorPath(entry.path);
-                          }
-                        }}
-                        title={
-                          entry.isDir
-                            ? `${entry.name} (Pasta)`
-                            : `${entry.name} (${formatByteSize(entry.size)}) — arraste para um .mix`
-                        }
-                        className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs select-none transition-colors ${
-                          isSelected
-                            ? "bg-amber-500/15 text-amber-100"
-                            : entry.isDir
-                              ? "text-zinc-200 hover:bg-zinc-800/70"
-                              : "text-zinc-300 hover:bg-zinc-800/70"
-                        }`}
-                      >
-                        {entry.isDir ? (
-                          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
-                        ) : (
-                          <MixEntryIcon kind={entry.kind === "dir" ? "other" : entry.kind} />
-                        )}
-
-                        <span className="min-w-0 flex-1 truncate font-medium">{entry.name}</span>
-
-                        {entry.isDir ? (
-                          <span className="shrink-0 font-mono text-[9px] text-zinc-500 uppercase">
-                            DIR
-                          </span>
-                        ) : (
-                          <span className="shrink-0 font-mono text-[10px] text-zinc-500">
-                            {formatByteSize(entry.size)}
-                          </span>
-                        )}
-                      </div>
-                    </ContextMenuTrigger>
-
-                    <ContextMenuContent>
-                      {!entry.isDir && isSelected && selectedFiles.length > 1 ? (
-                        <>
-                          <ContextMenuItem
-                            variant="destructive"
-                            onClick={() => setPendingDeleteFiles(selectedFiles)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Excluir {selectedFiles.length} arquivo(s)...</span>
-                          </ContextMenuItem>
-                          <ContextMenuSeparator />
-                          <ContextMenuItem
-                            onClick={() =>
-                              void navigator.clipboard.writeText(
-                                selectedFiles.map((file) => file.name).join("\n"),
-                              )
+                {isLoading && !listing ? (
+                  <div className="flex items-center justify-center gap-2 p-6 text-xs text-zinc-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                    <span>Carregando pasta...</span>
+                  </div>
+                ) : filteredEntries.length === 0 ? (
+                  <div className="flex items-center justify-center p-6 text-center text-xs text-zinc-500">
+                    Nenhum item encontrado nesta pasta.
+                  </div>
+                ) : (
+                  filteredEntries.map((entry) => {
+                    const isSelected = selectedPathSet.has(entry.path);
+                    return (
+                      <ContextMenu key={entry.path}>
+                        <ContextMenuTrigger onContextMenu={(event) => event.stopPropagation()}>
+                          <div
+                            role="option"
+                            aria-selected={isSelected}
+                            draggable={!entry.isDir}
+                            onDragStart={(event) => handleDragStart(entry, event)}
+                            onDragEnd={endExplorerDrag}
+                            onClick={(event) => handleRowClick(entry, event)}
+                            onDoubleClick={() => handleActivateEntry(entry)}
+                            onContextMenu={() => {
+                              if (!selectedPathSet.has(entry.path)) {
+                                setSelectedPaths([entry.path]);
+                                setAnchorPath(entry.path);
+                              }
+                            }}
+                            title={
+                              entry.isDir
+                                ? `${entry.name} (Pasta)`
+                                : `${entry.name} (${formatByteSize(entry.size)}) — arraste para um .mix`
                             }
+                            className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs select-none transition-colors ${
+                              isSelected
+                                ? "bg-amber-500/15 text-amber-100"
+                                : entry.isDir
+                                  ? "text-zinc-200 hover:bg-zinc-800/70"
+                                  : "text-zinc-300 hover:bg-zinc-800/70"
+                            }`}
                           >
-                            <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                            <span>Copiar nomes</span>
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            onClick={() =>
-                              void navigator.clipboard.writeText(
-                                selectedFiles.map((file) => file.path).join("\n"),
-                              )
-                            }
-                          >
-                            <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                            <span>Copiar caminhos</span>
-                          </ContextMenuItem>
-                        </>
-                      ) : (
-                        <>
-                          <ContextMenuItem onClick={() => handleActivateEntry(entry)}>
-                            <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
-                            <span>
-                              {entry.isDir
-                                ? "Abrir pasta"
-                                : entry.kind === "mix"
-                                  ? "Abrir .mix"
-                                  : entry.kind === "pal"
-                                    ? "Ativar paleta"
-                                    : "Abrir"}
+                            {entry.isDir ? (
+                              <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+                            ) : (
+                              <MixEntryIcon kind={entry.kind === "dir" ? "other" : entry.kind} />
+                            )}
+
+                            <span className="min-w-0 flex-1 truncate font-medium">
+                              {entry.name}
                             </span>
-                          </ContextMenuItem>
-                          {!entry.isDir && (
-                            <ContextMenuItem
-                              variant="destructive"
-                              onClick={() => setPendingDeleteFiles([entry])}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>Excluir arquivo...</span>
-                            </ContextMenuItem>
+
+                            {entry.isDir ? (
+                              <span className="shrink-0 font-mono text-[9px] text-zinc-500 uppercase">
+                                DIR
+                              </span>
+                            ) : (
+                              <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                                {formatByteSize(entry.size)}
+                              </span>
+                            )}
+                          </div>
+                        </ContextMenuTrigger>
+
+                        <ContextMenuContent>
+                          {!entry.isDir && isSelected && selectedFiles.length > 1 ? (
+                            <>
+                              <ContextMenuItem onClick={() => handleCopyFiles(selectedFiles)}>
+                                <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Copiar</span>
+                                <Kbd className="ml-auto">Ctrl+C</Kbd>
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                disabled={!explorerClipboard}
+                                onClick={() => void handlePaste()}
+                              >
+                                <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Colar</span>
+                                <Kbd className="ml-auto">Ctrl+V</Kbd>
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                onClick={() => void handleDuplicateFiles(selectedFiles)}
+                              >
+                                <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Fazer cópia</span>
+                                <Kbd className="ml-auto">Ctrl+D</Kbd>
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                variant="destructive"
+                                onClick={() => setPendingDeleteFiles(selectedFiles)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Excluir {selectedFiles.length} arquivo(s)...</span>
+                                <Kbd className="ml-auto">Del</Kbd>
+                              </ContextMenuItem>
+                              <ContextMenuSeparator />
+                              <ContextMenuItem
+                                onClick={() =>
+                                  void navigator.clipboard.writeText(
+                                    selectedFiles.map((file) => file.name).join("\n"),
+                                  )
+                                }
+                              >
+                                <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Copiar nomes</span>
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                onClick={() =>
+                                  void navigator.clipboard.writeText(
+                                    selectedFiles.map((file) => file.path).join("\n"),
+                                  )
+                                }
+                              >
+                                <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Copiar caminhos</span>
+                              </ContextMenuItem>
+                            </>
+                          ) : (
+                            <>
+                              <ContextMenuItem onClick={() => handleActivateEntry(entry)}>
+                                <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+                                <span>
+                                  {entry.isDir
+                                    ? "Abrir pasta"
+                                    : entry.kind === "mix"
+                                      ? "Abrir .mix"
+                                      : entry.kind === "pal"
+                                        ? "Ativar paleta"
+                                        : "Abrir"}
+                                </span>
+                              </ContextMenuItem>
+                              <ContextMenuSeparator />
+                              {!entry.isDir && (
+                                <ContextMenuItem onClick={() => handleCopyFiles([entry])}>
+                                  <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                                  <span>Copiar</span>
+                                  <Kbd className="ml-auto">Ctrl+C</Kbd>
+                                </ContextMenuItem>
+                              )}
+                              <ContextMenuItem
+                                disabled={!explorerClipboard}
+                                onClick={() => void handlePaste()}
+                              >
+                                <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Colar</span>
+                                <Kbd className="ml-auto">Ctrl+V</Kbd>
+                              </ContextMenuItem>
+                              {!entry.isDir && (
+                                <ContextMenuItem
+                                  onClick={() => void handleDuplicateFiles([entry])}
+                                >
+                                  <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
+                                  <span>Fazer cópia</span>
+                                  <Kbd className="ml-auto">Ctrl+D</Kbd>
+                                </ContextMenuItem>
+                              )}
+                              <ContextMenuItem onClick={() => handleOpenRenameModal(entry)}>
+                                <Pencil className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Renomear...</span>
+                                <Kbd className="ml-auto">F2</Kbd>
+                              </ContextMenuItem>
+                              {!entry.isDir && (
+                                <ContextMenuItem
+                                  variant="destructive"
+                                  onClick={() => setPendingDeleteFiles([entry])}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Excluir arquivo...</span>
+                                  <Kbd className="ml-auto">Del</Kbd>
+                                </ContextMenuItem>
+                              )}
+                              <ContextMenuSeparator />
+                              <ContextMenuItem
+                                onClick={() => void navigator.clipboard.writeText(entry.name)}
+                              >
+                                <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Copiar nome</span>
+                              </ContextMenuItem>
+                              <ContextMenuItem
+                                onClick={() => void navigator.clipboard.writeText(entry.path)}
+                              >
+                                <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
+                                <span>Copiar caminho</span>
+                              </ContextMenuItem>
+                            </>
                           )}
-                          <ContextMenuSeparator />
-                          <ContextMenuItem
-                            onClick={() => void navigator.clipboard.writeText(entry.name)}
-                          >
-                            <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                            <span>Copiar nome</span>
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            onClick={() => void navigator.clipboard.writeText(entry.path)}
-                          >
-                            <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                            <span>Copiar caminho</span>
-                          </ContextMenuItem>
-                        </>
-                      )}
-                    </ContextMenuContent>
-                  </ContextMenu>
-                );
-              })
-            )}
-          </div>
+                        </ContextMenuContent>
+                      </ContextMenu>
+                    );
+                  })
+                )}
+              </div>
+            </ContextMenuTrigger>
+
+            <ContextMenuContent>
+              <ContextMenuItem disabled={!explorerClipboard} onClick={() => void handlePaste()}>
+                <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
+                <span>Colar</span>
+                <Kbd className="ml-auto">Ctrl+V</Kbd>
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
         </div>
       )}
 
@@ -1208,6 +1560,123 @@ export function WindowsFolderPane({
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
                 Excluir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* rename host entry modal - component */}
+      {pendingRenameEntry && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="windows-pane-rename-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <Pencil className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="windows-pane-rename-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                Renomear {pendingRenameEntry.isDir ? "pasta" : "arquivo"}
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <label htmlFor="windows-pane-rename-input" className="block text-[11px] text-zinc-400">
+                Novo nome para <span className="font-mono text-zinc-200">{pendingRenameEntry.name}</span>:
+              </label>
+              <input
+                ref={renameInputRef}
+                id="windows-pane-rename-input"
+                type="text"
+                value={renameInputValue}
+                onChange={(event) => setRenameInputValue(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void handleConfirmRename();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setPendingRenameEntry(null);
+                  }
+                }}
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingRenameEntry(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmRename()}
+                disabled={renameInputValue.trim().length === 0}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                Renomear
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* overwrite host files on paste confirmation modal - component */}
+      {pendingPasteOverwrite && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="windows-pane-overwrite-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="windows-pane-overwrite-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                Substituir arquivo(s) na pasta destino?
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>Os seguintes arquivos já existem na pasta atual e serão sobrescritos:</p>
+              <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-amber-300">
+                {pendingPasteOverwrite.conflictingNames.map((name) => (
+                  <li key={name} className="truncate">
+                    {name}
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingPasteOverwrite(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const filesToCopy = pendingPasteOverwrite.files;
+                  setPendingPasteOverwrite(null);
+                  void commitCopyWindowsFiles(filesToCopy);
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                Substituir
               </button>
             </div>
           </div>
