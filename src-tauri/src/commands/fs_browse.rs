@@ -157,13 +157,258 @@ pub fn fs_delete_files(paths: Vec<String>) -> Result<usize, String> {
     Ok(deleted_count)
 }
 
+/// Verifica se dois caminhos apontam para o mesmo arquivo físico no sistema de arquivos.
+fn paths_refer_to_same_file(first: &Path, second: &Path) -> bool {
+    if let (Ok(first_canonical), Ok(second_canonical)) =
+        (fs::canonicalize(first), fs::canonicalize(second))
+    {
+        return first_canonical == second_canonical;
+    }
+
+    if first == second {
+        return true;
+    }
+
+    #[cfg(windows)]
+    {
+        if let (Some(first_parent), Some(second_parent), Some(first_name), Some(second_name)) = (
+            first.parent(),
+            second.parent(),
+            first.file_name().and_then(|value| value.to_str()),
+            second.file_name().and_then(|value| value.to_str()),
+        ) {
+            if let (Ok(first_parent_canonical), Ok(second_parent_canonical)) =
+                (fs::canonicalize(first_parent), fs::canonicalize(second_parent))
+            {
+                return first_parent_canonical == second_parent_canonical
+                    && first_name.eq_ignore_ascii_case(second_name);
+            }
+        }
+    }
+
+    false
+}
+
+/// Gera um caminho único para cópia no diretório informado usando sufixos incrementais (`- copia`, `- copia (2)`, ...).
+fn generate_unique_copy_path(target_dir: &Path, original_name: &str) -> PathBuf {
+    let name_path = Path::new(original_name);
+    let stem = name_path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or(original_name);
+    let extension = name_path
+        .extension()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty());
+
+    let mut counter = 1usize;
+    loop {
+        let candidate_name = match (counter, extension) {
+            (1, Some(ext)) => format!("{stem} - copia.{ext}"),
+            (1, None) => format!("{stem} - copia"),
+            (index, Some(ext)) => format!("{stem} - copia ({index}).{ext}"),
+            (index, None) => format!("{stem} - copia ({index})"),
+        };
+        let candidate_path = target_dir.join(candidate_name);
+        if !candidate_path.exists() {
+            return candidate_path;
+        }
+        counter += 1;
+    }
+}
+
+/// Valida um nome simples de arquivo ou diretório sem separadores de caminho nem caracteres proibidos.
+fn validate_entry_name(raw_name: &str) -> Result<String, String> {
+    let trimmed = raw_name.trim();
+    if trimmed.is_empty() {
+        return Err("novo nome não informado".to_string());
+    }
+    if trimmed == "." || trimmed == ".." || trimmed.contains("..") {
+        return Err("o novo nome não pode conter '..'".to_string());
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') {
+        return Err("o novo nome não pode conter separadores de caminho ('/' ou '\\')".to_string());
+    }
+    if trimmed.ends_with('.') {
+        return Err("o novo nome não pode terminar com ponto".to_string());
+    }
+
+    let has_invalid_char = trimmed.chars().any(|character| {
+        character.is_control()
+            || matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*')
+    });
+    if has_invalid_char {
+        return Err("o novo nome contém caracteres inválidos".to_string());
+    }
+
+    Ok(trimmed.to_string())
+}
+
+/// Copia em lote arquivos regulares para `dest_dir`, gerando sufixo único caso o destino seja o próprio arquivo de origem.
+#[tauri::command]
+pub fn fs_copy_files(source_paths: Vec<String>, dest_dir: String) -> Result<usize, String> {
+    let trimmed_dest = dest_dir.trim();
+    if trimmed_dest.is_empty() {
+        return Err("diretório de destino não informado".to_string());
+    }
+    let destination_directory = PathBuf::from(trimmed_dest);
+    if !destination_directory.exists() {
+        return Err(format!("diretório de destino '{trimmed_dest}' não encontrado"));
+    }
+    if !destination_directory.is_dir() {
+        return Err(format!(
+            "o caminho de destino '{trimmed_dest}' não é um diretório"
+        ));
+    }
+
+    // Valida todos os arquivos de origem antes de iniciar qualquer cópia para evitar estado parcial.
+    let mut validated_sources: Vec<(PathBuf, String)> = Vec::with_capacity(source_paths.len());
+    for raw_path in &source_paths {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return Err("caminho de arquivo de origem não informado".to_string());
+        }
+        let source_path = PathBuf::from(trimmed);
+        if !source_path.exists() {
+            return Err(format!("arquivo de origem '{trimmed}' não encontrado"));
+        }
+        if !source_path.is_file() {
+            return Err(format!(
+                "o caminho '{trimmed}' não é um arquivo regular e não pode ser copiado"
+            ));
+        }
+        let filename = source_path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or_else(|| format!("nome de arquivo inválido em '{trimmed}'"))?
+            .to_string();
+        validated_sources.push((source_path, filename));
+    }
+
+    let mut copied_count = 0usize;
+    for (source_path, filename) in validated_sources {
+        let initial_destination = destination_directory.join(&filename);
+        let final_destination = if paths_refer_to_same_file(&source_path, &initial_destination) {
+            generate_unique_copy_path(&destination_directory, &filename)
+        } else {
+            initial_destination
+        };
+
+        fs::copy(&source_path, &final_destination).map_err(|error| {
+            format!(
+                "falha ao copiar '{}' para '{}': {error}",
+                source_path.display(),
+                final_destination.display()
+            )
+        })?;
+        copied_count += 1;
+    }
+
+    Ok(copied_count)
+}
+
+/// Renomeia um arquivo ou subdiretório no mesmo diretório pai e retorna o novo caminho completo.
+#[tauri::command]
+pub fn fs_rename_entry(path: String, new_name: String) -> Result<String, String> {
+    let trimmed_path = path.trim();
+    if trimmed_path.is_empty() {
+        return Err("caminho da entrada não informado".to_string());
+    }
+    let source_path = PathBuf::from(trimmed_path);
+    if !source_path.exists() {
+        return Err(format!("entrada '{trimmed_path}' não encontrada"));
+    }
+
+    let validated_name = validate_entry_name(&new_name)?;
+    let parent_directory = source_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or_else(|| format!("não foi possível determinar o diretório pai de '{trimmed_path}'"))?;
+    let target_path = parent_directory.join(&validated_name);
+
+    if source_path == target_path {
+        return Ok(target_path.to_string_lossy().into_owned());
+    }
+
+    let is_case_only_rename = source_path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .is_some_and(|current_name| current_name.eq_ignore_ascii_case(&validated_name));
+
+    if target_path.exists() && !is_case_only_rename {
+        return Err(format!(
+            "já existe uma entrada chamada '{validated_name}' no diretório"
+        ));
+    }
+
+    fs::rename(&source_path, &target_path).map_err(|error| {
+        format!(
+            "falha ao renomear '{}' para '{}': {error}",
+            source_path.display(),
+            target_path.display()
+        )
+    })?;
+
+    Ok(target_path.to_string_lossy().into_owned())
+}
+
+/// Duplica em lote arquivos regulares na mesma pasta com sufixos incrementais (`- copia`, `- copia (2)`, ...).
+#[tauri::command]
+pub fn fs_duplicate_files(paths: Vec<String>) -> Result<Vec<String>, String> {
+    // Valida todos os caminhos antes de iniciar qualquer cópia para evitar duplicação parcial.
+    let mut validated_files: Vec<(PathBuf, PathBuf, String)> = Vec::with_capacity(paths.len());
+    for raw_path in &paths {
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return Err("caminho de arquivo não informado".to_string());
+        }
+        let source_path = PathBuf::from(trimmed);
+        if !source_path.exists() {
+            return Err(format!("arquivo '{trimmed}' não encontrado"));
+        }
+        if !source_path.is_file() {
+            return Err(format!(
+                "o caminho '{trimmed}' não é um arquivo regular e não pode ser duplicado"
+            ));
+        }
+        let parent_directory = source_path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .ok_or_else(|| format!("não foi possível determinar o diretório pai de '{trimmed}'"))?
+            .to_path_buf();
+        let filename = source_path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .ok_or_else(|| format!("nome de arquivo inválido em '{trimmed}'"))?
+            .to_string();
+        validated_files.push((source_path, parent_directory, filename));
+    }
+
+    let mut created_paths: Vec<String> = Vec::with_capacity(validated_files.len());
+    for (source_path, parent_directory, filename) in validated_files {
+        let duplicate_path = generate_unique_copy_path(&parent_directory, &filename);
+        fs::copy(&source_path, &duplicate_path).map_err(|error| {
+            format!(
+                "falha ao duplicar '{}' para '{}': {error}",
+                source_path.display(),
+                duplicate_path.display()
+            )
+        })?;
+        created_paths.push(duplicate_path.to_string_lossy().into_owned());
+    }
+
+    Ok(created_paths)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{fs_delete_files, fs_list_directory};
+    use super::{
+        fs_copy_files, fs_delete_files, fs_duplicate_files, fs_list_directory, fs_rename_entry,
+    };
 
     /// Cria um diretório temporário isolado para o teste unitário.
     fn create_temp_test_dir(label: &str) -> PathBuf {
@@ -297,6 +542,173 @@ mod tests {
             root.join("nao_existe.shp").to_string_lossy().into_owned(),
         ]);
         assert!(missing_result.is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_files_copies_to_other_dir_and_generates_unique_suffix_on_same_dir() {
+        let root = create_temp_test_dir("copy_files");
+        let target_dir = root.join("destino");
+        fs::create_dir(&target_dir).expect("criação diretório destino");
+
+        let source_shp = root.join("unit.shp");
+        let source_no_ext = root.join("manifest");
+        fs::write(&source_shp, b"SHP_BYTES").expect("arquivo shp");
+        fs::write(&source_no_ext, b"MANIFEST_DATA").expect("arquivo sem extensão");
+
+        let copied_other = fs_copy_files(
+            vec![
+                source_shp.to_string_lossy().into_owned(),
+                source_no_ext.to_string_lossy().into_owned(),
+            ],
+            target_dir.to_string_lossy().into_owned(),
+        )
+        .expect("cópia para outro diretório deve funcionar");
+        assert_eq!(copied_other, 2);
+        assert_eq!(
+            fs::read(target_dir.join("unit.shp")).expect("leitura destino shp"),
+            b"SHP_BYTES"
+        );
+        assert_eq!(
+            fs::read(target_dir.join("manifest")).expect("leitura destino manifest"),
+            b"MANIFEST_DATA"
+        );
+
+        // Cópia para o mesmo diretório deve gerar sufixos incrementais sem truncar o original.
+        let copied_same_first = fs_copy_files(
+            vec![source_shp.to_string_lossy().into_owned()],
+            root.to_string_lossy().into_owned(),
+        )
+        .expect("primeira cópia no mesmo diretório");
+        assert_eq!(copied_same_first, 1);
+        assert_eq!(fs::read(&source_shp).expect("original intacto"), b"SHP_BYTES");
+        assert_eq!(
+            fs::read(root.join("unit - copia.shp")).expect("primeira cópia criada"),
+            b"SHP_BYTES"
+        );
+
+        let copied_same_second = fs_copy_files(
+            vec![source_shp.to_string_lossy().into_owned()],
+            root.to_string_lossy().into_owned(),
+        )
+        .expect("segunda cópia no mesmo diretório");
+        assert_eq!(copied_same_second, 1);
+        assert_eq!(
+            fs::read(root.join("unit - copia (2).shp")).expect("segunda cópia criada"),
+            b"SHP_BYTES"
+        );
+
+        // Falha na validação de um item impede cópia parcial dos demais.
+        let partial_dir = root.join("sem_parcial");
+        fs::create_dir(&partial_dir).expect("criação diretório sem_parcial");
+        let invalid_result = fs_copy_files(
+            vec![
+                source_shp.to_string_lossy().into_owned(),
+                target_dir.to_string_lossy().into_owned(),
+            ],
+            partial_dir.to_string_lossy().into_owned(),
+        );
+        assert!(invalid_result.is_err());
+        assert!(!partial_dir.join("unit.shp").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_entry_renames_file_and_directory_and_rejects_invalid_or_conflicting_names() {
+        let root = create_temp_test_dir("rename_entry");
+        let file_a = root.join("rules.ini");
+        let file_b = root.join("art.ini");
+        let sub_dir = root.join("OldFolder");
+        fs::write(&file_a, b"[General]\n").expect("arquivo rules.ini");
+        fs::write(&file_b, b"[Art]\n").expect("arquivo art.ini");
+        fs::create_dir(&sub_dir).expect("subpasta");
+
+        let renamed_file_str = fs_rename_entry(
+            file_a.to_string_lossy().into_owned(),
+            "rules_custom.ini".to_string(),
+        )
+        .expect("renomeação de arquivo deve funcionar");
+        let renamed_file = PathBuf::from(&renamed_file_str);
+        assert_eq!(renamed_file, root.join("rules_custom.ini"));
+        assert!(!file_a.exists());
+        assert_eq!(
+            fs::read(&renamed_file).expect("conteúdo preservado"),
+            b"[General]\n"
+        );
+
+        // Mudança apenas de capitalização deve ser permitida mesmo em FS case-insensitive.
+        let recased_str = fs_rename_entry(
+            renamed_file.to_string_lossy().into_owned(),
+            "RULES_CUSTOM.INI".to_string(),
+        )
+        .expect("mudança apenas de capitalização deve funcionar");
+        assert_eq!(PathBuf::from(&recased_str), root.join("RULES_CUSTOM.INI"));
+
+        // Renomeação de diretório.
+        let renamed_dir_str = fs_rename_entry(
+            sub_dir.to_string_lossy().into_owned(),
+            "NewFolder".to_string(),
+        )
+        .expect("renomeação de diretório deve funcionar");
+        assert!(PathBuf::from(&renamed_dir_str).is_dir());
+        assert!(!sub_dir.exists());
+
+        // Rejeições: nome vazio, separadores, `..`, caractere inválido e conflito.
+        assert!(fs_rename_entry(recased_str.clone(), "   ".to_string()).is_err());
+        assert!(fs_rename_entry(recased_str.clone(), "sub/name.ini".to_string()).is_err());
+        assert!(fs_rename_entry(recased_str.clone(), "sub\\name.ini".to_string()).is_err());
+        assert!(fs_rename_entry(recased_str.clone(), "..\\escape.ini".to_string()).is_err());
+        assert!(fs_rename_entry(recased_str.clone(), "bad*name.ini".to_string()).is_err());
+        assert!(fs_rename_entry(recased_str, "art.ini".to_string()).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn duplicate_files_creates_incremental_copy_suffixes_and_preserves_originals() {
+        let root = create_temp_test_dir("duplicate_files");
+        let file_shp = root.join("gactwr.shp");
+        let file_plain = root.join("notes");
+        fs::write(&file_shp, b"TOWER_SHP").expect("arquivo shp");
+        fs::write(&file_plain, b"NOTES_TXT").expect("arquivo sem extensão");
+
+        let first_batch = fs_duplicate_files(vec![
+            file_shp.to_string_lossy().into_owned(),
+            file_plain.to_string_lossy().into_owned(),
+        ])
+        .expect("primeira duplicação em lote deve funcionar");
+        assert_eq!(first_batch.len(), 2);
+        assert_eq!(PathBuf::from(&first_batch[0]), root.join("gactwr - copia.shp"));
+        assert_eq!(PathBuf::from(&first_batch[1]), root.join("notes - copia"));
+        assert_eq!(fs::read(&first_batch[0]).expect("leitura cópia 1"), b"TOWER_SHP");
+        assert_eq!(fs::read(&first_batch[1]).expect("leitura cópia plain"), b"NOTES_TXT");
+
+        let second_batch = fs_duplicate_files(vec![file_shp.to_string_lossy().into_owned()])
+            .expect("segunda duplicação deve incrementar sufixo");
+        assert_eq!(
+            PathBuf::from(&second_batch[0]),
+            root.join("gactwr - copia (2).shp")
+        );
+
+        let third_batch = fs_duplicate_files(vec![file_shp.to_string_lossy().into_owned()])
+            .expect("terceira duplicação deve incrementar sufixo");
+        assert_eq!(
+            PathBuf::from(&third_batch[0]),
+            root.join("gactwr - copia (3).shp")
+        );
+        assert_eq!(fs::read(&file_shp).expect("original intacto"), b"TOWER_SHP");
+
+        // Rejeita diretório sem criar cópias parciais.
+        let sub_dir = root.join("pasta");
+        fs::create_dir(&sub_dir).expect("criação subpasta");
+        let invalid_result = fs_duplicate_files(vec![
+            file_plain.to_string_lossy().into_owned(),
+            sub_dir.to_string_lossy().into_owned(),
+        ]);
+        assert!(invalid_result.is_err());
+        assert!(!root.join("notes - copia (2)").exists());
 
         let _ = fs::remove_dir_all(&root);
     }

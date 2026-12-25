@@ -807,6 +807,589 @@ pub fn mix_insert_files(
     insert_files_into_loaded_mix(&mut app_state, mix_id, &file_paths)
 }
 
+/// Copia um lote de entradas de um MIX aberto para outro MIX aberto em disco, regravando o destino de forma atômica.
+fn copy_entries_between_loaded_mixes(
+    app_state: &mut AppState,
+    source_mix_id: u64,
+    entry_ids: &[u32],
+    target_mix_id: u64,
+) -> Result<MixInfoDto, String> {
+    if source_mix_id == target_mix_id {
+        return Err(
+            "não é possível copiar entradas para o mesmo arquivo MIX de origem".to_string(),
+        );
+    }
+
+    let (target_path, target_name, has_checksum) = {
+        let target_loaded = app_state
+            .mix_archives
+            .get(&target_mix_id)
+            .ok_or_else(|| format!("arquivo MIX {target_mix_id} não encontrado na sessão"))?;
+        let path = target_loaded.path.clone().ok_or_else(|| {
+            "não é possível copiar entradas diretamente para um MIX aninhado em memória; extraia-o para o disco antes de editar"
+                .to_string()
+        })?;
+        (
+            path,
+            target_loaded.name.clone(),
+            target_loaded.archive.has_checksum(),
+        )
+    };
+
+    if entry_ids.is_empty() {
+        let target_loaded = app_state
+            .mix_archives
+            .get_mut(&target_mix_id)
+            .ok_or_else(|| format!("arquivo MIX {target_mix_id} não encontrado na sessão"))?;
+        return Ok(loaded_mix_to_dto(target_loaded));
+    }
+
+    let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+
+    // Lê todas as entradas selecionadas do MIX de origem para memória antes de modificar o destino.
+    let incoming_entries: Vec<(u32, Option<String>, Vec<u8>)> = {
+        let source_loaded = app_state
+            .mix_archives
+            .get_mut(&source_mix_id)
+            .ok_or_else(|| format!("arquivo MIX {source_mix_id} não encontrado na sessão"))?;
+
+        let mut collected = Vec::with_capacity(entry_ids.len());
+        let mut seen_ids = HashSet::with_capacity(entry_ids.len());
+
+        for &entry_id in entry_ids {
+            if !seen_ids.insert(entry_id) {
+                continue;
+            }
+
+            let entry_name = source_loaded
+                .archive
+                .find_entry_by_id(entry_id)
+                .and_then(|entry| entry.name.clone());
+
+            let is_lmd = entry_id == lmd_id
+                || entry_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd {
+                continue;
+            }
+
+            let bytes = source_loaded
+                .archive
+                .read_entry_by_id(entry_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{entry_id:08X}: {error}"))?;
+            collected.push((entry_id, entry_name, bytes));
+        }
+
+        collected
+    };
+
+    let mut builder = MixBuilder::new()
+        .with_lmd(true)
+        .with_checksum(has_checksum);
+
+    {
+        let target_loaded = app_state
+            .mix_archives
+            .get_mut(&target_mix_id)
+            .ok_or_else(|| format!("arquivo MIX {target_mix_id} não encontrado na sessão"))?;
+        let existing_entries: Vec<(u32, Option<String>)> = target_loaded
+            .archive
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone()))
+            .collect();
+
+        for (entry_id, entry_name) in existing_entries {
+            let is_lmd = entry_id == lmd_id
+                || entry_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd {
+                continue;
+            }
+
+            let bytes = target_loaded
+                .archive
+                .read_entry_by_id(entry_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{entry_id:08X}: {error}"))?;
+            if let Some(name) = entry_name {
+                builder.add_file(name, bytes);
+            } else {
+                builder.add_file_by_id(entry_id, bytes);
+            }
+        }
+    }
+
+    for (entry_id, entry_name, bytes) in incoming_entries {
+        if let Some(name) = entry_name {
+            builder.add_file(name, bytes);
+        } else {
+            builder.add_file_by_id(entry_id, bytes);
+        }
+    }
+
+    let temp_path = build_temp_mix_path(&target_path);
+    {
+        let mut temp_file = File::create(&temp_path).map_err(|error| {
+            format!(
+                "falha ao criar arquivo temporário '{}': {error}",
+                temp_path.display()
+            )
+        })?;
+        if let Err(error) = builder.write_to(&mut temp_file) {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao gravar arquivo MIX temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+        let _ = temp_file.sync_all();
+    }
+
+    // No Windows, o handle aberto em MixSource::File impede substituir o arquivo; libera antes do rename.
+    let removed_loaded = app_state.mix_archives.remove(&target_mix_id);
+    drop(removed_loaded);
+
+    let replace_result = fs::rename(&temp_path, &target_path).or_else(|_| {
+        if target_path.exists() {
+            fs::remove_file(&target_path)?;
+        }
+        fs::rename(&temp_path, &target_path)
+    });
+
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        if let Ok(original_file) = File::open(&target_path) {
+            if let Ok(original_archive) = MixArchive::open(original_file) {
+                app_state.mix_archives.insert(
+                    target_mix_id,
+                    LoadedMix {
+                        id: target_mix_id,
+                        name: target_name,
+                        path: Some(target_path.clone()),
+                        archive: MixSource::File(original_archive),
+                    },
+                );
+            }
+        }
+        return Err(format!(
+            "falha ao substituir arquivo MIX '{}': {error}",
+            target_path.display()
+        ));
+    }
+
+    let reopened_file = File::open(&target_path).map_err(|error| {
+        format!(
+            "falha ao reabrir arquivo MIX atualizado '{}': {error}",
+            target_path.display()
+        )
+    })?;
+    let reopened_archive = MixArchive::open(reopened_file).map_err(|error| {
+        format!(
+            "falha ao decodificar arquivo MIX atualizado '{}': {error}",
+            target_path.display()
+        )
+    })?;
+
+    let mut updated_loaded = LoadedMix {
+        id: target_mix_id,
+        name: target_name,
+        path: Some(target_path),
+        archive: MixSource::File(reopened_archive),
+    };
+    let dto = loaded_mix_to_dto(&mut updated_loaded);
+    app_state.mix_archives.insert(target_mix_id, updated_loaded);
+    Ok(dto)
+}
+
+/// Copia entradas selecionadas de um `.mix` aberto para outro `.mix` aberto em disco, regravando o destino de forma atômica.
+#[tauri::command]
+pub fn mix_copy_entries(
+    source_mix_id: u64,
+    entry_ids: Vec<u32>,
+    target_mix_id: u64,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    copy_entries_between_loaded_mixes(&mut app_state, source_mix_id, &entry_ids, target_mix_id)
+}
+
+/// Grava um `MixBuilder` atomicamente em `mix_path`, libera o handle anterior no Windows e reabre o MIX no `AppState`.
+fn commit_mix_builder_to_state(
+    app_state: &mut AppState,
+    mix_id: u64,
+    mix_path: PathBuf,
+    mix_name: String,
+    builder: MixBuilder,
+) -> Result<MixInfoDto, String> {
+    let temp_path = build_temp_mix_path(&mix_path);
+    {
+        let mut temp_file = File::create(&temp_path).map_err(|error| {
+            format!(
+                "falha ao criar arquivo temporário '{}': {error}",
+                temp_path.display()
+            )
+        })?;
+        if let Err(error) = builder.write_to(&mut temp_file) {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao gravar arquivo MIX temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+        let _ = temp_file.sync_all();
+    }
+
+    // No Windows, o handle aberto em MixSource::File impede substituir o arquivo; libera antes do rename.
+    let removed_loaded = app_state.mix_archives.remove(&mix_id);
+    drop(removed_loaded);
+
+    let replace_result = fs::rename(&temp_path, &mix_path).or_else(|_| {
+        if mix_path.exists() {
+            fs::remove_file(&mix_path)?;
+        }
+        fs::rename(&temp_path, &mix_path)
+    });
+
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        if let Ok(original_file) = File::open(&mix_path) {
+            if let Ok(original_archive) = MixArchive::open(original_file) {
+                app_state.mix_archives.insert(
+                    mix_id,
+                    LoadedMix {
+                        id: mix_id,
+                        name: mix_name,
+                        path: Some(mix_path.clone()),
+                        archive: MixSource::File(original_archive),
+                    },
+                );
+            }
+        }
+        return Err(format!(
+            "falha ao substituir arquivo MIX '{}': {error}",
+            mix_path.display()
+        ));
+    }
+
+    let reopened_file = File::open(&mix_path).map_err(|error| {
+        format!(
+            "falha ao reabrir arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+    let reopened_archive = MixArchive::open(reopened_file).map_err(|error| {
+        format!(
+            "falha ao decodificar arquivo MIX atualizado '{}': {error}",
+            mix_path.display()
+        )
+    })?;
+
+    let mut updated_loaded = LoadedMix {
+        id: mix_id,
+        name: mix_name,
+        path: Some(mix_path),
+        archive: MixSource::File(reopened_archive),
+    };
+    let dto = loaded_mix_to_dto(&mut updated_loaded);
+    app_state.mix_archives.insert(mix_id, updated_loaded);
+    Ok(dto)
+}
+
+/// Gera um nome único para duplicação dentro de um MIX que não colida por hash TS com nenhum ID em `occupied_ids`.
+fn generate_unique_mix_duplicate_name(
+    entry_id: u32,
+    original_name: Option<&str>,
+    occupied_ids: &HashSet<u32>,
+) -> (String, u32) {
+    let mut counter = 1usize;
+    loop {
+        let candidate_name = match original_name {
+            Some(name) => {
+                let name_path = Path::new(name);
+                let stem = name_path
+                    .file_stem()
+                    .and_then(|value| value.to_str())
+                    .unwrap_or(name);
+                let extension = name_path
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .filter(|value| !value.is_empty());
+                match (counter, extension) {
+                    (1, Some(ext)) => format!("{stem}_copy.{ext}"),
+                    (1, None) => format!("{stem}_copy"),
+                    (index, Some(ext)) => format!("{stem}_copy{index}.{ext}"),
+                    (index, None) => format!("{stem}_copy{index}"),
+                }
+            }
+            None => match counter {
+                1 => format!("{entry_id:08X}_copy.bin"),
+                index => format!("{entry_id:08X}_copy{index}.bin"),
+            },
+        };
+
+        let candidate_id = compute_ts_mix_id(&candidate_name);
+        if !occupied_ids.contains(&candidate_id) {
+            return (candidate_name, candidate_id);
+        }
+        counter += 1;
+    }
+}
+
+/// Renomeia uma entrada dentro de um MIX aberto em disco, recalculando o ID TS e atualizando o LMD atomicamente.
+fn rename_entry_in_loaded_mix(
+    app_state: &mut AppState,
+    mix_id: u64,
+    entry_id: u32,
+    new_name: &str,
+) -> Result<MixInfoDto, String> {
+    let (mix_path, mix_name, has_checksum) = {
+        let loaded = app_state
+            .mix_archives
+            .get(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let path = loaded.path.clone().ok_or_else(|| {
+            "não é possível renomear entradas diretamente em um MIX aninhado em memória; extraia-o para o disco antes de editar"
+                .to_string()
+        })?;
+        (path, loaded.name.clone(), loaded.archive.has_checksum())
+    };
+
+    let trimmed_name = new_name.trim();
+    if trimmed_name.is_empty() {
+        return Err("novo nome da entrada não informado".to_string());
+    }
+    if trimmed_name.contains('/') || trimmed_name.contains('\\') {
+        return Err(
+            "o novo nome da entrada não pode conter separadores de caminho ('/' ou '\\')"
+                .to_string(),
+        );
+    }
+    if trimmed_name.eq_ignore_ascii_case(LMD_FILENAME) {
+        return Err(format!(
+            "não é possível renomear uma entrada para o nome reservado '{LMD_FILENAME}'"
+        ));
+    }
+
+    let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+    if entry_id == lmd_id {
+        return Err(format!(
+            "não é possível renomear a entrada interna '{LMD_FILENAME}'"
+        ));
+    }
+
+    let new_id = compute_ts_mix_id(trimmed_name);
+    let mut builder = MixBuilder::new()
+        .with_lmd(true)
+        .with_checksum(has_checksum);
+
+    {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let existing_entries: Vec<(u32, Option<String>)> = loaded
+            .archive
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone()))
+            .collect();
+
+        let entry_exists = existing_entries
+            .iter()
+            .any(|(current_id, _)| *current_id == entry_id);
+        if !entry_exists {
+            return Err(format!(
+                "entrada 0x{entry_id:08X} não encontrada no arquivo MIX"
+            ));
+        }
+
+        let has_conflict = existing_entries
+            .iter()
+            .any(|(current_id, _)| *current_id == new_id && *current_id != entry_id);
+        if has_conflict {
+            return Err(format!(
+                "já existe uma entrada com o nome/ID de '{trimmed_name}' (0x{new_id:08X}) no arquivo MIX"
+            ));
+        }
+
+        for (current_id, current_name) in existing_entries {
+            let is_lmd = current_id == lmd_id
+                || current_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd {
+                continue;
+            }
+
+            let bytes = loaded
+                .archive
+                .read_entry_by_id(current_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{current_id:08X}: {error}"))?;
+            if current_id == entry_id {
+                builder.add_file(trimmed_name.to_string(), bytes);
+            } else if let Some(name) = current_name {
+                builder.add_file(name, bytes);
+            } else {
+                builder.add_file_by_id(current_id, bytes);
+            }
+        }
+    }
+
+    commit_mix_builder_to_state(app_state, mix_id, mix_path, mix_name, builder)
+}
+
+/// Renomeia uma entrada dentro de um `.mix` aberto em disco, regravando-o de forma atômica.
+#[tauri::command]
+pub fn mix_rename_entry(
+    mix_id: u64,
+    entry_id: u32,
+    new_name: String,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    rename_entry_in_loaded_mix(&mut app_state, mix_id, entry_id, &new_name)
+}
+
+/// Duplica em lote entradas selecionadas dentro de um MIX aberto em disco com nomes únicos livres de colisão de hash.
+fn duplicate_entries_in_loaded_mix(
+    app_state: &mut AppState,
+    mix_id: u64,
+    entry_ids: &[u32],
+) -> Result<MixInfoDto, String> {
+    let (mix_path, mix_name, has_checksum) = {
+        let loaded = app_state
+            .mix_archives
+            .get(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let path = loaded.path.clone().ok_or_else(|| {
+            "não é possível duplicar entradas diretamente em um MIX aninhado em memória; extraia-o para o disco antes de editar"
+                .to_string()
+        })?;
+        (path, loaded.name.clone(), loaded.archive.has_checksum())
+    };
+
+    if entry_ids.is_empty() {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        return Ok(loaded_mix_to_dto(loaded));
+    }
+
+    let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+    let mut target_ids_ordered: Vec<u32> = Vec::with_capacity(entry_ids.len());
+    let mut seen_target_ids: HashSet<u32> = HashSet::with_capacity(entry_ids.len());
+    for &entry_id in entry_ids {
+        if entry_id != lmd_id && seen_target_ids.insert(entry_id) {
+            target_ids_ordered.push(entry_id);
+        }
+    }
+
+    if target_ids_ordered.is_empty() {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        return Ok(loaded_mix_to_dto(loaded));
+    }
+
+    let mut builder = MixBuilder::new()
+        .with_lmd(true)
+        .with_checksum(has_checksum);
+    let mut occupied_ids: HashSet<u32> = HashSet::new();
+    occupied_ids.insert(lmd_id);
+
+    let duplicates_to_add: Vec<(String, Vec<u8>)> = {
+        let loaded = app_state
+            .mix_archives
+            .get_mut(&mix_id)
+            .ok_or_else(|| format!("arquivo MIX {mix_id} não encontrado na sessão"))?;
+        let existing_entries: Vec<(u32, Option<String>)> = loaded
+            .archive
+            .entries()
+            .iter()
+            .map(|entry| (entry.id, entry.name.clone()))
+            .collect();
+
+        for (current_id, _) in &existing_entries {
+            occupied_ids.insert(*current_id);
+        }
+
+        // Valida todas as entradas solicitadas antes de reconstruir o arquivo.
+        for &target_id in &target_ids_ordered {
+            if !existing_entries.iter().any(|(id, _)| *id == target_id) {
+                return Err(format!(
+                    "entrada 0x{target_id:08X} não encontrada no arquivo MIX"
+                ));
+            }
+        }
+
+        let mut source_payloads: Vec<(u32, Option<String>, Vec<u8>)> = Vec::new();
+        for (current_id, current_name) in existing_entries {
+            let is_lmd = current_id == lmd_id
+                || current_name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(LMD_FILENAME));
+            if is_lmd {
+                continue;
+            }
+
+            let bytes = loaded
+                .archive
+                .read_entry_by_id(current_id)
+                .map_err(|error| format!("falha ao ler entrada 0x{current_id:08X}: {error}"))?;
+
+            if seen_target_ids.contains(&current_id) {
+                source_payloads.push((current_id, current_name.clone(), bytes.clone()));
+            }
+
+            if let Some(name) = current_name {
+                builder.add_file(name, bytes);
+            } else {
+                builder.add_file_by_id(current_id, bytes);
+            }
+        }
+
+        let mut planned_duplicates = Vec::with_capacity(target_ids_ordered.len());
+        for target_id in target_ids_ordered {
+            if let Some((_, original_name, bytes)) = source_payloads
+                .iter()
+                .find(|(id, _, _)| *id == target_id)
+            {
+                let (duplicate_name, duplicate_id) = generate_unique_mix_duplicate_name(
+                    target_id,
+                    original_name.as_deref(),
+                    &occupied_ids,
+                );
+                occupied_ids.insert(duplicate_id);
+                planned_duplicates.push((duplicate_name, bytes.clone()));
+            }
+        }
+        planned_duplicates
+    };
+
+    for (duplicate_name, bytes) in duplicates_to_add {
+        builder.add_file(duplicate_name, bytes);
+    }
+
+    commit_mix_builder_to_state(app_state, mix_id, mix_path, mix_name, builder)
+}
+
+/// Duplica em lote entradas selecionadas dentro de um `.mix` aberto em disco, regravando-o de forma atômica.
+#[tauri::command]
+pub fn mix_duplicate_entries(
+    mix_id: u64,
+    entry_ids: Vec<u32>,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    duplicate_entries_in_loaded_mix(&mut app_state, mix_id, &entry_ids)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::{self, File};
@@ -819,8 +1402,9 @@ mod tests {
     use crate::state::{AppState, LoadedMix, MixSource};
 
     use super::{
-        build_temp_mix_path, delete_entries_from_loaded_mix, extract_entries_from_loaded_mix,
-        insert_files_into_loaded_mix, sniff_entry_kind,
+        build_temp_mix_path, copy_entries_between_loaded_mixes, delete_entries_from_loaded_mix,
+        duplicate_entries_in_loaded_mix, extract_entries_from_loaded_mix,
+        insert_files_into_loaded_mix, rename_entry_in_loaded_mix, sniff_entry_kind,
     };
 
     /// Cria um diretório temporário isolado para testes de round-trip em disco.
@@ -1152,6 +1736,550 @@ mod tests {
             b"BINARY_PAYLOAD"
         );
         assert!(!out_dir.join("ignored.ini").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_copy_entries_round_trip_copies_named_and_unnamed_overwrites_conflicts_and_preserves_checksum()
+    {
+        let root = create_temp_test_dir("copy_round_trip");
+        let source_path = root.join("source.mix");
+        let target_path = root.join("target.mix");
+        let unnamed_source_id: u32 = 0x2233_4455;
+        let unnamed_target_id: u32 = 0x6677_8899;
+
+        // MIX de origem com entrada que gera conflito, nova entrada nomeada e entrada sem nome.
+        let mut source_builder = MixBuilder::new().with_lmd(true).with_checksum(false);
+        source_builder
+            .add_file("rules.ini", b"[General]\nVersion=from_source\n".to_vec())
+            .add_file("copied_unit.shp", b"COPIED_SHP_BYTES".to_vec())
+            .add_file("not_selected.ini", b"[Skip]\n".to_vec())
+            .add_file_by_id(unnamed_source_id, b"UNNAMED_FROM_SOURCE".to_vec());
+        let mut source_file = File::create(&source_path).expect("criação do MIX de origem");
+        source_builder
+            .write_to(&mut source_file)
+            .expect("gravação do MIX de origem");
+        drop(source_file);
+
+        // MIX de destino com checksum SHA-1, entrada pré-existente e entrada conflitante.
+        let mut target_builder = MixBuilder::new().with_lmd(true).with_checksum(true);
+        target_builder
+            .add_file("rules.ini", b"[General]\nVersion=old_target\n".to_vec())
+            .add_file("target_keep.ini", b"[Target]\nKeep=true\n".to_vec())
+            .add_file_by_id(unnamed_target_id, b"UNNAMED_IN_TARGET".to_vec());
+        let mut target_file = File::create(&target_path).expect("criação do MIX de destino");
+        target_builder
+            .write_to(&mut target_file)
+            .expect("gravação do MIX de destino");
+        drop(target_file);
+
+        let mut app_state = AppState::new();
+        let source_mix_id = app_state.allocate_id();
+        let source_archive =
+            MixArchive::open(File::open(&source_path).expect("abertura MIX origem"))
+                .expect("decodificação MIX origem");
+        app_state.mix_archives.insert(
+            source_mix_id,
+            LoadedMix {
+                id: source_mix_id,
+                name: "source.mix".to_string(),
+                path: Some(source_path),
+                archive: MixSource::File(source_archive),
+            },
+        );
+
+        let target_mix_id = app_state.allocate_id();
+        let target_archive =
+            MixArchive::open(File::open(&target_path).expect("abertura MIX destino"))
+                .expect("decodificação MIX destino");
+        app_state.mix_archives.insert(
+            target_mix_id,
+            LoadedMix {
+                id: target_mix_id,
+                name: "target.mix".to_string(),
+                path: Some(target_path.clone()),
+                archive: MixSource::File(target_archive),
+            },
+        );
+
+        let rules_id = compute_ts_mix_id("rules.ini");
+        let copied_shp_id = compute_ts_mix_id("copied_unit.shp");
+        let dto = copy_entries_between_loaded_mixes(
+            &mut app_state,
+            source_mix_id,
+            &[rules_id, copied_shp_id, unnamed_source_id],
+            target_mix_id,
+        )
+        .expect("cópia direta MIX -> MIX deve funcionar");
+
+        assert_eq!(dto.mix_id, target_mix_id);
+        assert!(dto.has_checksum);
+        assert!(!build_temp_mix_path(&target_path).exists());
+        // rules.ini + target_keep.ini + copied_unit.shp + 2 sem nome + local mix database.dat = 6 entradas.
+        assert_eq!(dto.entries.len(), 6);
+
+        let mut verified =
+            MixArchive::open(File::open(&target_path).expect("reabertura MIX destino"))
+                .expect("decodificação MIX destino atualizado");
+        assert!(verified.has_checksum());
+        assert!(verified.verify_checksum().expect("verificação SHA-1"));
+
+        let ids_i32: Vec<i32> = verified
+            .entries()
+            .iter()
+            .map(|entry| entry.id as i32)
+            .collect();
+        let mut sorted_ids = ids_i32.clone();
+        sorted_ids.sort();
+        assert_eq!(ids_i32, sorted_ids);
+
+        assert!(verified.find_entry_by_name(LMD_FILENAME).is_some());
+        assert!(verified.find_entry_by_name("not_selected.ini").is_none());
+        assert_eq!(
+            verified
+                .read_entry_by_name("rules.ini")
+                .expect("rules.ini sobrescrito"),
+            b"[General]\nVersion=from_source\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("target_keep.ini")
+                .expect("target_keep.ini preservado"),
+            b"[Target]\nKeep=true\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("copied_unit.shp")
+                .expect("copied_unit.shp copiado"),
+            b"COPIED_SHP_BYTES"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_id(unnamed_target_id)
+                .expect("entrada sem nome pré-existente preservada"),
+            b"UNNAMED_IN_TARGET"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_id(unnamed_source_id)
+                .expect("entrada sem nome copiada da origem"),
+            b"UNNAMED_FROM_SOURCE"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_copy_entries_allows_nested_in_memory_source_to_disk_target() {
+        let root = create_temp_test_dir("copy_from_nested");
+        let target_path = root.join("expand97.mix");
+
+        let mut source_builder = MixBuilder::new().with_lmd(true);
+        source_builder.add_file("nested_art.ini", b"[Art]\nImage=GACTWR\n".to_vec());
+        let source_bytes = source_builder
+            .to_bytes()
+            .expect("serialização MIX aninhado em memória");
+        let source_archive =
+            MixArchive::open(Cursor::new(source_bytes)).expect("abertura MIX aninhado");
+
+        let mut target_builder = MixBuilder::new().with_lmd(true);
+        target_builder.add_file("existing.ini", b"[Keep]\n".to_vec());
+        let mut target_file = File::create(&target_path).expect("criação MIX destino");
+        target_builder
+            .write_to(&mut target_file)
+            .expect("gravação MIX destino");
+        drop(target_file);
+
+        let mut app_state = AppState::new();
+        let source_mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            source_mix_id,
+            LoadedMix {
+                id: source_mix_id,
+                name: "conquer.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(source_archive),
+            },
+        );
+
+        let target_mix_id = app_state.allocate_id();
+        let target_archive =
+            MixArchive::open(File::open(&target_path).expect("abertura MIX destino"))
+                .expect("decodificação MIX destino");
+        app_state.mix_archives.insert(
+            target_mix_id,
+            LoadedMix {
+                id: target_mix_id,
+                name: "expand97.mix".to_string(),
+                path: Some(target_path.clone()),
+                archive: MixSource::File(target_archive),
+            },
+        );
+
+        let nested_entry_id = compute_ts_mix_id("nested_art.ini");
+        let dto = copy_entries_between_loaded_mixes(
+            &mut app_state,
+            source_mix_id,
+            &[nested_entry_id],
+            target_mix_id,
+        )
+        .expect("cópia a partir de MIX aninhado em memória deve funcionar");
+
+        assert_eq!(dto.mix_id, target_mix_id);
+        let mut verified =
+            MixArchive::open(File::open(&target_path).expect("reabertura MIX destino"))
+                .expect("decodificação MIX destino");
+        assert_eq!(
+            verified
+                .read_entry_by_name("nested_art.ini")
+                .expect("entrada copiada do MIX aninhado"),
+            b"[Art]\nImage=GACTWR\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("existing.ini")
+                .expect("entrada pré-existente preservada"),
+            b"[Keep]\n"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_copy_entries_rejects_same_mix_and_nested_in_memory_target() {
+        let root = create_temp_test_dir("copy_rejections");
+        let disk_path = root.join("disk.mix");
+
+        let mut disk_builder = MixBuilder::new().with_lmd(true);
+        disk_builder.add_file("rules.ini", b"[General]\n".to_vec());
+        let mut disk_file = File::create(&disk_path).expect("criação MIX disco");
+        disk_builder
+            .write_to(&mut disk_file)
+            .expect("gravação MIX disco");
+        drop(disk_file);
+
+        let mut memory_builder = MixBuilder::new().with_lmd(true);
+        memory_builder.add_file("art.ini", b"[Art]\n".to_vec());
+        let memory_bytes = memory_builder
+            .to_bytes()
+            .expect("serialização MIX em memória");
+        let memory_archive =
+            MixArchive::open(Cursor::new(memory_bytes)).expect("abertura MIX em memória");
+
+        let mut app_state = AppState::new();
+        let disk_mix_id = app_state.allocate_id();
+        let disk_archive = MixArchive::open(File::open(&disk_path).expect("abertura MIX disco"))
+            .expect("decodificação MIX disco");
+        app_state.mix_archives.insert(
+            disk_mix_id,
+            LoadedMix {
+                id: disk_mix_id,
+                name: "disk.mix".to_string(),
+                path: Some(disk_path),
+                archive: MixSource::File(disk_archive),
+            },
+        );
+
+        let memory_mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            memory_mix_id,
+            LoadedMix {
+                id: memory_mix_id,
+                name: "nested.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(memory_archive),
+            },
+        );
+
+        let rules_id = compute_ts_mix_id("rules.ini");
+
+        let same_mix_result = copy_entries_between_loaded_mixes(
+            &mut app_state,
+            disk_mix_id,
+            &[rules_id],
+            disk_mix_id,
+        );
+        assert!(same_mix_result.is_err());
+
+        let nested_target_result = copy_entries_between_loaded_mixes(
+            &mut app_state,
+            disk_mix_id,
+            &[rules_id],
+            memory_mix_id,
+        );
+        assert!(nested_target_result.is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_rename_entry_round_trip_updates_id_lmd_and_preserves_other_entries_and_checksum() {
+        let root = create_temp_test_dir("rename_round_trip");
+        let mix_path = root.join("expand96.mix");
+        let unnamed_id: u32 = 0x1357_2468;
+
+        let mut initial_builder = MixBuilder::new().with_lmd(true).with_checksum(true);
+        initial_builder
+            .add_file("rules.ini", b"[General]\nOriginal=true\n".to_vec())
+            .add_file("keep.ini", b"[Keep]\nValue=1\n".to_vec())
+            .add_file_by_id(unnamed_id, b"RAW_UNNAMED".to_vec());
+        let mut initial_file = File::create(&mix_path).expect("criação MIX inicial");
+        initial_builder
+            .write_to(&mut initial_file)
+            .expect("gravação MIX inicial");
+        drop(initial_file);
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        let archive = MixArchive::open(File::open(&mix_path).expect("abertura MIX inicial"))
+            .expect("decodificação MIX inicial");
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "expand96.mix".to_string(),
+                path: Some(mix_path.clone()),
+                archive: MixSource::File(archive),
+            },
+        );
+
+        let old_rules_id = compute_ts_mix_id("rules.ini");
+        let dto = rename_entry_in_loaded_mix(&mut app_state, mix_id, old_rules_id, "rules_mod.ini")
+            .expect("renomeação de entrada nomeada deve funcionar");
+
+        assert_eq!(dto.mix_id, mix_id);
+        assert!(dto.has_checksum);
+        assert!(!build_temp_mix_path(&mix_path).exists());
+        // rules_mod.ini + keep.ini + unnamed + local mix database.dat = 4 entradas.
+        assert_eq!(dto.entries.len(), 4);
+
+        // Renomeia entrada apenas mudando capitalização (mesmo ID hash TS).
+        let renamed_id = compute_ts_mix_id("rules_mod.ini");
+        let recased_dto =
+            rename_entry_in_loaded_mix(&mut app_state, mix_id, renamed_id, "RULES_MOD.INI")
+                .expect("renomeação mudando apenas capitalização deve funcionar");
+        assert_eq!(recased_dto.entries.len(), 4);
+
+        // Renomeia entrada sem nome dando-lhe um nome real.
+        let named_dto =
+            rename_entry_in_loaded_mix(&mut app_state, mix_id, unnamed_id, "recovered.shp")
+                .expect("renomeação de entrada anônima deve funcionar");
+        assert_eq!(named_dto.entries.len(), 4);
+
+        let mut verified =
+            MixArchive::open(File::open(&mix_path).expect("reabertura MIX renomeado"))
+                .expect("decodificação MIX renomeado");
+        assert!(verified.has_checksum());
+        assert!(verified.verify_checksum().expect("verificação SHA-1"));
+
+        let ids_i32: Vec<i32> = verified
+            .entries()
+            .iter()
+            .map(|entry| entry.id as i32)
+            .collect();
+        let mut sorted_ids = ids_i32.clone();
+        sorted_ids.sort();
+        assert_eq!(ids_i32, sorted_ids);
+
+        assert!(verified.find_entry_by_name(LMD_FILENAME).is_some());
+        assert!(verified.find_entry_by_id(old_rules_id).is_none());
+        assert!(verified.find_entry_by_id(unnamed_id).is_none());
+        assert_eq!(
+            verified
+                .read_entry_by_name("RULES_MOD.INI")
+                .expect("entrada renomeada"),
+            b"[General]\nOriginal=true\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("keep.ini")
+                .expect("entrada preservada"),
+            b"[Keep]\nValue=1\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("recovered.shp")
+                .expect("entrada anônima renomeada"),
+            b"RAW_UNNAMED"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_rename_entry_rejects_conflicts_invalid_names_and_nested_in_memory_mix() {
+        let root = create_temp_test_dir("rename_rejections");
+        let mix_path = root.join("expand95.mix");
+
+        let mut builder = MixBuilder::new().with_lmd(true);
+        builder
+            .add_file("rules.ini", b"[General]\n".to_vec())
+            .add_file("art.ini", b"[Art]\n".to_vec());
+        let mut file = File::create(&mix_path).expect("criação MIX");
+        builder.write_to(&mut file).expect("gravação MIX");
+        drop(file);
+
+        let memory_bytes = builder.to_bytes().expect("serialização MIX em memória");
+        let memory_archive =
+            MixArchive::open(Cursor::new(memory_bytes)).expect("abertura MIX em memória");
+
+        let mut app_state = AppState::new();
+        let disk_mix_id = app_state.allocate_id();
+        let disk_archive = MixArchive::open(File::open(&mix_path).expect("abertura MIX disco"))
+            .expect("decodificação MIX disco");
+        app_state.mix_archives.insert(
+            disk_mix_id,
+            LoadedMix {
+                id: disk_mix_id,
+                name: "expand95.mix".to_string(),
+                path: Some(mix_path),
+                archive: MixSource::File(disk_archive),
+            },
+        );
+
+        let memory_mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            memory_mix_id,
+            LoadedMix {
+                id: memory_mix_id,
+                name: "nested.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(memory_archive),
+            },
+        );
+
+        let rules_id = compute_ts_mix_id("rules.ini");
+        // Conflito com entrada já existente (`art.ini`).
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, rules_id, "ART.INI").is_err());
+        // Nomes inválidos ou reservados.
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, rules_id, "   ").is_err());
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, rules_id, "dir/rules.ini").is_err());
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, rules_id, "dir\\rules.ini").is_err());
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, rules_id, LMD_FILENAME).is_err());
+        // Entrada inexistente.
+        assert!(rename_entry_in_loaded_mix(&mut app_state, disk_mix_id, 0xDEAD_BEEF, "valid.ini").is_err());
+        // MIX aninhado em memória.
+        assert!(rename_entry_in_loaded_mix(&mut app_state, memory_mix_id, rules_id, "other.ini").is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mix_duplicate_entries_round_trip_handles_named_unnamed_incremental_suffixes_and_checksum() {
+        let root = create_temp_test_dir("duplicate_round_trip");
+        let mix_path = root.join("expand94.mix");
+        let unnamed_id: u32 = 0x1234_5678;
+
+        let mut initial_builder = MixBuilder::new().with_lmd(true).with_checksum(true);
+        initial_builder
+            .add_file("rules.ini", b"[General]\nDuplicated=1\n".to_vec())
+            .add_file_by_id(unnamed_id, b"UNNAMED_DUP_DATA".to_vec());
+        let mut initial_file = File::create(&mix_path).expect("criação MIX inicial");
+        initial_builder
+            .write_to(&mut initial_file)
+            .expect("gravação MIX inicial");
+        drop(initial_file);
+
+        let memory_bytes = initial_builder
+            .to_bytes()
+            .expect("serialização MIX em memória");
+        let memory_archive =
+            MixArchive::open(Cursor::new(memory_bytes)).expect("abertura MIX em memória");
+
+        let mut app_state = AppState::new();
+        let mix_id = app_state.allocate_id();
+        let archive = MixArchive::open(File::open(&mix_path).expect("abertura MIX inicial"))
+            .expect("decodificação MIX inicial");
+        app_state.mix_archives.insert(
+            mix_id,
+            LoadedMix {
+                id: mix_id,
+                name: "expand94.mix".to_string(),
+                path: Some(mix_path.clone()),
+                archive: MixSource::File(archive),
+            },
+        );
+
+        let memory_mix_id = app_state.allocate_id();
+        app_state.mix_archives.insert(
+            memory_mix_id,
+            LoadedMix {
+                id: memory_mix_id,
+                name: "nested.mix".to_string(),
+                path: None,
+                archive: MixSource::Memory(memory_archive),
+            },
+        );
+
+        let rules_id = compute_ts_mix_id("rules.ini");
+        let lmd_id = compute_ts_mix_id(LMD_FILENAME);
+
+        // Rejeita MIX aninhado em memória.
+        assert!(duplicate_entries_in_loaded_mix(&mut app_state, memory_mix_id, &[rules_id]).is_err());
+
+        // Primeira duplicação (inclui ID repetido e LMD para validar deduplicação e filtro).
+        let first_dto = duplicate_entries_in_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[rules_id, rules_id, unnamed_id, lmd_id],
+        )
+        .expect("primeira duplicação no MIX deve funcionar");
+        assert!(first_dto.has_checksum);
+        assert!(!build_temp_mix_path(&mix_path).exists());
+        // 2 originais + 2 cópias + LMD = 5 entradas.
+        assert_eq!(first_dto.entries.len(), 5);
+
+        // Segunda duplicação das mesmas entradas deve incrementar sufixos (`_copy2`).
+        let second_dto = duplicate_entries_in_loaded_mix(
+            &mut app_state,
+            mix_id,
+            &[rules_id, unnamed_id],
+        )
+        .expect("segunda duplicação no MIX deve gerar sufixo incremental");
+        // 2 originais + 4 cópias + LMD = 7 entradas.
+        assert_eq!(second_dto.entries.len(), 7);
+
+        let mut verified =
+            MixArchive::open(File::open(&mix_path).expect("reabertura MIX duplicado"))
+                .expect("decodificação MIX duplicado");
+        assert!(verified.has_checksum());
+        assert!(verified.verify_checksum().expect("verificação SHA-1"));
+
+        let ids_i32: Vec<i32> = verified
+            .entries()
+            .iter()
+            .map(|entry| entry.id as i32)
+            .collect();
+        let mut sorted_ids = ids_i32.clone();
+        sorted_ids.sort();
+        assert_eq!(ids_i32, sorted_ids);
+
+        assert!(verified.find_entry_by_name(LMD_FILENAME).is_some());
+        assert_eq!(
+            verified
+                .read_entry_by_name("rules_copy.ini")
+                .expect("primeira cópia nomeada"),
+            b"[General]\nDuplicated=1\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("rules_copy2.ini")
+                .expect("segunda cópia nomeada"),
+            b"[General]\nDuplicated=1\n"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("12345678_copy.bin")
+                .expect("primeira cópia anônima"),
+            b"UNNAMED_DUP_DATA"
+        );
+        assert_eq!(
+            verified
+                .read_entry_by_name("12345678_copy2.bin")
+                .expect("segunda cópia anônima"),
+            b"UNNAMED_DUP_DATA"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
