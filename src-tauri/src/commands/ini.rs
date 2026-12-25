@@ -214,8 +214,8 @@ pub fn ini_save(
         .ok_or_else(|| format!("documento INI {ini_id} não encontrado na sessão"))?;
 
     let target = PathBuf::from(&path);
-    if let Some(parent_dir) = target.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = target.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir).map_err(|error| {
                 format!(
                     "falha ao criar diretório '{}': {error}",
@@ -223,7 +223,6 @@ pub fn ini_save(
                 )
             })?;
         }
-    }
 
     fs::write(&target, doc.content.as_bytes())
         .map_err(|error| format!("falha ao salvar INI '{path}': {error}"))?;

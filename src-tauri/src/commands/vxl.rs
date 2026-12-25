@@ -119,8 +119,8 @@ pub(crate) fn try_load_companion_hva_from_mix_or_vfs(
     let hva_name = format!("{stem}.hva");
     let target_crc = compute_ts_mix_id(&hva_name);
 
-    if let Some(mix_id) = preferred_mix_id {
-        if let Some(mix) = app_state.mix_archives.get_mut(&mix_id) {
+    if let Some(mix_id) = preferred_mix_id
+        && let Some(mix) = app_state.mix_archives.get_mut(&mix_id) {
             let entry_id = mix
                 .archive
                 .entries()
@@ -134,15 +134,12 @@ pub(crate) fn try_load_companion_hva_from_mix_or_vfs(
                 .or_else(|| mix.archive.find_entry_by_id(target_crc))
                 .map(|entry| entry.id);
 
-            if let Some(id) = entry_id {
-                if let Ok(bytes) = mix.archive.read_entry_by_id(id) {
-                    if let Ok(hva) = HvaFile::from_bytes(&bytes) {
+            if let Some(id) = entry_id
+                && let Ok(bytes) = mix.archive.read_entry_by_id(id)
+                    && let Ok(hva) = HvaFile::from_bytes(&bytes) {
                         return Some(hva);
                     }
-                }
-            }
         }
-    }
 
     let (_, bytes) = read_asset_from_vfs_or_open_mixes(app_state, &hva_name).ok()?;
     HvaFile::from_bytes(&bytes).ok()
@@ -447,8 +444,8 @@ pub fn vxl_save(
         .map_err(|error| format!("falha ao serializar VXL '{path}': {error}"))?;
 
     let target = PathBuf::from(&path);
-    if let Some(parent_dir) = target.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = target.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir).map_err(|error| {
                 format!(
                     "falha ao criar diretório '{}': {error}",
@@ -456,7 +453,6 @@ pub fn vxl_save(
                 )
             })?;
         }
-    }
 
     fs::write(&target, &bytes)
         .map_err(|error| format!("falha ao gravar arquivo VXL '{path}': {error}"))?;

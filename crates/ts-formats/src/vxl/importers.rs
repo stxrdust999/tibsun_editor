@@ -13,6 +13,10 @@ use super::{VoxelCell, VxlFile, VxlSection, DEFAULT_VXL_SCALE, IDENTITY_TRANSFOR
 
 const VOX_MAGIC: &[u8; 4] = b"VOX ";
 
+type VoxModelSize = (u8, u8, u8);
+type VoxRawVoxel = (u8, u8, u8, u8);
+type VoxRawModel = (VoxModelSize, Vec<VoxRawVoxel>);
+
 /// Importa um arquivo binário MagicaVoxel (`.vox`) quantizando cores para a paleta TS e recalculando normais.
 pub fn import_magica_vox(bytes: &[u8], palette: &Palette) -> Result<VxlFile> {
     if bytes.len() < 8 || &bytes[0..4] != VOX_MAGIC {
@@ -21,8 +25,8 @@ pub fn import_magica_vox(bytes: &[u8], palette: &Palette) -> Result<VxlFile> {
         ));
     }
 
-    let mut raw_models: Vec<((u8, u8, u8), Vec<(u8, u8, u8, u8)>)> = Vec::new();
-    let mut pending_size: Option<(u8, u8, u8)> = None;
+    let mut raw_models: Vec<VoxRawModel> = Vec::new();
+    let mut pending_size: Option<VoxModelSize> = None;
     let mut vox_palette: Option<[Rgb; 256]> = None;
 
     parse_vox_chunks(&bytes[8..], &mut pending_size, &mut raw_models, &mut vox_palette)?;
@@ -83,8 +87,8 @@ pub fn import_magica_vox(bytes: &[u8], palette: &Palette) -> Result<VxlFile> {
 
 fn parse_vox_chunks(
     slice: &[u8],
-    pending_size: &mut Option<(u8, u8, u8)>,
-    raw_models: &mut Vec<((u8, u8, u8), Vec<(u8, u8, u8, u8)>)>,
+    pending_size: &mut Option<VoxModelSize>,
+    raw_models: &mut Vec<VoxRawModel>,
     vox_palette: &mut Option<[Rgb; 256]>,
 ) -> Result<()> {
     let mut offset = 0usize;
@@ -133,7 +137,7 @@ fn parse_vox_chunks(
                 }
 
                 let mut voxels = Vec::with_capacity(count);
-                for voxel_chunk in content[4..expected].chunks_exact(4) {
+                for voxel_chunk in content[4..expected].as_chunks::<4>().0 {
                     voxels.push((
                         voxel_chunk[0],
                         voxel_chunk[1],
@@ -147,7 +151,7 @@ fn parse_vox_chunks(
             }
             b"RGBA" if content.len() >= 1024 => {
                 let mut colors = [Rgb::default(); 256];
-                for (index, rgba) in content[..1024].chunks_exact(4).enumerate() {
+                for (index, rgba) in content[..1024].as_chunks::<4>().0.iter().enumerate() {
                     colors[index] = Rgb::new(rgba[0], rgba[1], rgba[2]);
                 }
                 *vox_palette = Some(colors);

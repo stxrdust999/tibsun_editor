@@ -180,8 +180,8 @@ pub fn extract_art_frame_references(doc: &IniDocument, section: &str) -> Vec<Art
                 acc.key_label = key.to_string();
                 acc.line_number = line_number;
             }
-        } else if let Some(kind) = classify_direct_art_key(&lower) {
-            if !value.is_empty() {
+        } else if let Some(kind) = classify_direct_art_key(&lower)
+            && !value.is_empty() {
                 results.push(ArtFrameRange {
                     key: key.to_string(),
                     kind,
@@ -192,7 +192,6 @@ pub fn extract_art_frame_references(doc: &IniDocument, section: &str) -> Vec<Art
                     line_number,
                 });
             }
-        }
     }
 
     if primary_range.start.is_some() || primary_range.length.is_some() {

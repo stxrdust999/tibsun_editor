@@ -176,14 +176,13 @@ fn paths_refer_to_same_file(first: &Path, second: &Path) -> bool {
             second.parent(),
             first.file_name().and_then(|value| value.to_str()),
             second.file_name().and_then(|value| value.to_str()),
-        ) {
-            if let (Ok(first_parent_canonical), Ok(second_parent_canonical)) =
+        )
+            && let (Ok(first_parent_canonical), Ok(second_parent_canonical)) =
                 (fs::canonicalize(first_parent), fs::canonicalize(second_parent))
             {
                 return first_parent_canonical == second_parent_canonical
                     && first_name.eq_ignore_ascii_case(second_name);
             }
-        }
     }
 
     false

@@ -119,11 +119,11 @@ mod tests {
         bytes.extend_from_slice(&[0, 0, 0]); // pad
 
         // Iso diamond (576 bytes, cor 1)
-        bytes.extend(std::iter::repeat(1u8).take(TS_TMP_DIAMOND_SIZE));
+        bytes.extend(std::iter::repeat_n(1u8, TS_TMP_DIAMOND_SIZE));
         // Z-data (576 bytes, profundidade 180)
-        bytes.extend(std::iter::repeat(180u8).take(TS_TMP_DIAMOND_SIZE));
+        bytes.extend(std::iter::repeat_n(180u8, TS_TMP_DIAMOND_SIZE));
         // Extra data (4x4 = 16 bytes, cor 2)
-        bytes.extend(std::iter::repeat(2u8).take(16));
+        bytes.extend(std::iter::repeat_n(2u8, 16));
 
         bytes
     }

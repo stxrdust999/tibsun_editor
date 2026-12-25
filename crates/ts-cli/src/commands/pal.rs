@@ -40,11 +40,10 @@ pub fn run_to_jasc(file_path: &Path, output_path: &Path) -> CliResult<()> {
     let palette = Palette::from_file(file_path)?;
     let jasc_content = palette.to_jasc();
 
-    if let Some(parent_dir) = output_path.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = output_path.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir)?;
         }
-    }
 
     fs::write(output_path, jasc_content)?;
 
@@ -62,11 +61,10 @@ pub fn run_from_jasc(file_path: &Path, output_path: &Path) -> CliResult<()> {
     let jasc_content = fs::read_to_string(file_path)?;
     let palette = Palette::from_jasc(&jasc_content)?;
 
-    if let Some(parent_dir) = output_path.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = output_path.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir)?;
         }
-    }
 
     palette.to_file(output_path)?;
 

@@ -170,7 +170,7 @@ fn sanitize_folder_name(name: &str) -> String {
         .collect();
     let trimmed = replaced
         .trim()
-        .trim_end_matches(|character| character == ' ' || character == '.');
+        .trim_end_matches([' ', '.']);
     if trimmed.is_empty() {
         "Tiberian Sun".to_string()
     } else {

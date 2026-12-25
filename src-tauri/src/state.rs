@@ -216,12 +216,11 @@ fn find_bundled_palettes_dir() -> Option<PathBuf> {
         }
     }
 
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent() {
             candidates.push(exe_dir.join("assets").join("palettes"));
             candidates.push(exe_dir.join("resources").join("palettes"));
         }
-    }
 
     candidates.into_iter().find(|candidate| candidate.is_dir())
 }

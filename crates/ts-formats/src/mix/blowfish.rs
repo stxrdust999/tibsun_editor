@@ -93,13 +93,13 @@ impl Blowfish {
 
     /// Criptografa blocos de 8 bytes in-place no modo ECB compatível com `Cblowfish::encipher`.
     pub fn encipher_blocks(&self, buffer: &mut [u8]) -> Result<()> {
-        if buffer.len() % 8 != 0 {
+        if !buffer.len().is_multiple_of(8) {
             return Err(FormatError::CryptoError(format!(
                 "buffer Blowfish deve ser múltiplo de 8 bytes, recebido {}",
                 buffer.len()
             )));
         }
-        for chunk in buffer.chunks_exact_mut(8) {
+        for chunk in buffer.as_chunks_mut::<8>().0 {
             let mut left = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             let mut right = u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
             self.encipher_pair(&mut left, &mut right);
@@ -111,13 +111,13 @@ impl Blowfish {
 
     /// Descriptografa blocos de 8 bytes in-place no modo ECB compatível com `Cblowfish::decipher`.
     pub fn decipher_blocks(&self, buffer: &mut [u8]) -> Result<()> {
-        if buffer.len() % 8 != 0 {
+        if !buffer.len().is_multiple_of(8) {
             return Err(FormatError::CryptoError(format!(
                 "buffer Blowfish deve ser múltiplo de 8 bytes, recebido {}",
                 buffer.len()
             )));
         }
-        for chunk in buffer.chunks_exact_mut(8) {
+        for chunk in buffer.as_chunks_mut::<8>().0 {
             let mut left = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
             let mut right = u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
             self.decipher_pair(&mut left, &mut right);

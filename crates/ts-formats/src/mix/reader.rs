@@ -325,14 +325,13 @@ impl<R: Read + Seek> MixArchive<R> {
         let lmd_id = compute_ts_mix_id(LMD_FILENAME);
         let mut lmd_names: HashMap<u32, String> = HashMap::new();
 
-        if let Ok(lmd_bytes) = self.read_entry_by_id(lmd_id) {
-            if let Ok(lmd) = parse_lmd(&lmd_bytes) {
+        if let Ok(lmd_bytes) = self.read_entry_by_id(lmd_id)
+            && let Ok(lmd) = parse_lmd(&lmd_bytes) {
                 lmd_names.insert(lmd_id, LMD_FILENAME.to_string());
                 for filename in lmd.filenames {
                     lmd_names.insert(compute_ts_mix_id(&filename), filename);
                 }
             }
-        }
 
         for entry in &mut self.entries {
             if let Some(name) = lmd_names.get(&entry.id) {

@@ -4,12 +4,10 @@ impl IniDocument {
     /// Faz o parse resiliente de um documento INI de Tiberian Sun preservando 100% dos bytes originais.
     pub fn parse(input: &str) -> Self {
         let mut lines = Vec::new();
-        let mut line_number = 1usize;
 
-        for raw_slice in split_lines_preserving_eol(input) {
-            let parsed = parse_single_line(raw_slice, line_number);
+        for (index, raw_slice) in split_lines_preserving_eol(input).into_iter().enumerate() {
+            let parsed = parse_single_line(raw_slice, index + 1);
             lines.push(parsed);
-            line_number += 1;
         }
 
         let sections = rebuild_sections(&lines);
@@ -66,11 +64,9 @@ impl IniDocument {
                     line_number,
                     ..
                 } = line
-                {
-                    if entry_key.eq_ignore_ascii_case(key) {
+                    && entry_key.eq_ignore_ascii_case(key) {
                         found = Some((value.as_str(), *line_number));
                     }
-                }
             }
         }
         found
@@ -117,11 +113,10 @@ impl IniDocument {
             let start_idx = span.start_line.saturating_sub(1);
             let end_idx = span.end_line.min(self.lines.len());
             for (offset, line) in self.lines[start_idx..end_idx].iter().enumerate() {
-                if let IniLine::KeyValue { key: entry_key, .. } = line {
-                    if entry_key.eq_ignore_ascii_case(key) {
+                if let IniLine::KeyValue { key: entry_key, .. } = line
+                    && entry_key.eq_ignore_ascii_case(key) {
                         target_index = Some(start_idx + offset);
                     }
-                }
             }
         }
 

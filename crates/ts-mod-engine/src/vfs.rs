@@ -72,14 +72,13 @@ impl GameVfs {
             ));
         }
 
-        if let Some(mod_path) = mod_dir {
-            if !mod_path.is_dir() {
+        if let Some(mod_path) = mod_dir
+            && !mod_path.is_dir() {
                 return Err(format!(
                     "diretório do mod inválido ou inexistente: '{}'",
                     mod_path.display()
                 ));
             }
-        }
 
         let mut assets: HashMap<String, AssetLocation> = HashMap::new();
         let mut mix_files: Vec<String> = Vec::new();
@@ -119,15 +118,14 @@ impl GameVfs {
 
         let mut palettes = Vec::new();
         for (name, location) in palette_entries {
-            if let Ok(bytes) = read_asset_location(&location) {
-                if let Ok(palette) = Palette::from_bytes(&bytes) {
+            if let Ok(bytes) = read_asset_location(&location)
+                && let Ok(palette) = Palette::from_bytes(&bytes) {
                     palettes.push(IndexedPalette {
                         name,
                         location,
                         palette,
                     });
                 }
-            }
         }
 
         Ok(Self {
@@ -230,10 +228,11 @@ fn normalize_shp_lookup_name(shp_name: &str) -> String {
     }
 }
 
+type NamedFileEntry = (String, PathBuf);
+type DirectoryLayers = (Vec<NamedFileEntry>, Vec<NamedFileEntry>);
+
 /// Separa arquivos `.mix` (ordenados por prioridade real do Tiberian Sun) e arquivos soltos de um diretório.
-fn collect_directory_layers(
-    directory: &Path,
-) -> Result<(Vec<(String, PathBuf)>, Vec<(String, PathBuf)>), String> {
+fn collect_directory_layers(directory: &Path) -> Result<DirectoryLayers, String> {
     let entries = fs::read_dir(directory).map_err(|error| {
         format!(
             "falha ao ler diretório '{}': {error}",

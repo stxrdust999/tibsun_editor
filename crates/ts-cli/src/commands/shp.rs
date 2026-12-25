@@ -156,11 +156,10 @@ pub fn run_import_png(
 
     let encoded_bytes = shp_file.to_bytes(compression)?;
 
-    if let Some(parent_dir) = output_path.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = output_path.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir)?;
         }
-    }
 
     fs::write(output_path, encoded_bytes)?;
 

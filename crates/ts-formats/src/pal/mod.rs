@@ -68,7 +68,7 @@ impl Palette {
         }
 
         let mut colors = [Rgb::default(); 256];
-        for (index, chunk) in bytes.chunks_exact(3).enumerate() {
+        for (index, chunk) in bytes.as_chunks::<3>().0.iter().enumerate() {
             if chunk[0] > 63 || chunk[1] > 63 || chunk[2] > 63 {
                 return Err(FormatError::InvalidPalette(format!(
                     "canal fora do intervalo 6-bit (0..=63) na cor {index}: ({}, {}, {})",
@@ -335,7 +335,7 @@ mod tests {
         palette.colors[2] = Rgb::new(255, 255, 255);
 
         // Gradiente cinza 4x2 com um pixel transparente no canto
-        let mut rgba = vec![128u8, 128, 128, 255].repeat(8);
+        let mut rgba = [128u8, 128, 128, 255].repeat(8);
         rgba[3] = 0;
 
         let quantized = palette.quantize_rgba(&rgba, 4, 2, DitherMode::FloydSteinberg, false);

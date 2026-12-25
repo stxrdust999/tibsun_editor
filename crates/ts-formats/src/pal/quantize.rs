@@ -18,16 +18,16 @@ pub(super) fn quantize_rgba(
 
     match dither {
         DitherMode::None => {
-            for index in 0..pixel_count {
+            for (index, slot) in output.iter_mut().enumerate().take(pixel_count) {
                 let offset = index * 4;
                 if offset + 3 >= rgba.len() {
                     break;
                 }
                 if rgba[offset + 3] < 128 {
-                    output[index] = 0;
+                    *slot = 0;
                     continue;
                 }
-                output[index] = find_nearest_index(
+                *slot = find_nearest_index(
                     palette,
                     rgba[offset] as i32,
                     rgba[offset + 1] as i32,

@@ -113,12 +113,11 @@ fn encode_section_body(section: &VxlSection, body: &mut Vec<u8>) -> Result<Encod
         column.sort_by_key(|&(z, _, _)| z);
         let mut deduped: Vec<(u8, u8, u8)> = Vec::with_capacity(column.len());
         for &(z, color, normal) in column.iter() {
-            if let Some(last) = deduped.last_mut() {
-                if last.0 == z {
+            if let Some(last) = deduped.last_mut()
+                && last.0 == z {
                     *last = (z, color, normal);
                     continue;
                 }
-            }
             deduped.push((z, color, normal));
         }
 

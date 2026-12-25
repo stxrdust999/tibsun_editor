@@ -28,13 +28,13 @@ static PUBKEY_CACHE: OnceLock<WestwoodPublicKey> = OnceLock::new();
 fn decode_base64(encoded: &str) -> Result<Vec<u8>> {
     let mut output = Vec::with_capacity((encoded.len() / 4) * 3);
     let bytes = encoded.as_bytes();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err(FormatError::CryptoError(
             "chave pública Base64 com comprimento inválido".to_string(),
         ));
     }
 
-    for chunk in bytes.chunks_exact(4) {
+    for chunk in bytes.as_chunks::<4>().0 {
         let v0 = decode_base64_char(chunk[0])?;
         let v1 = decode_base64_char(chunk[1])?;
         let v2 = decode_base64_char(chunk[2])?;

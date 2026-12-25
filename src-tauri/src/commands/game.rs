@@ -100,11 +100,10 @@ pub(crate) fn read_asset_from_vfs_or_open_mixes(
     app_state: &mut AppState,
     resolved_name: &str,
 ) -> Result<(String, Vec<u8>), String> {
-    if let Some(vfs) = app_state.game_vfs.as_ref() {
-        if let Ok(bytes) = vfs.read_asset(resolved_name) {
+    if let Some(vfs) = app_state.game_vfs.as_ref()
+        && let Ok(bytes) = vfs.read_asset(resolved_name) {
             return Ok((resolved_name.to_string(), bytes));
         }
-    }
 
     let target_crc = compute_ts_mix_id(resolved_name);
     let mut open_mix_ids: Vec<u64> = app_state.mix_archives.keys().copied().collect();

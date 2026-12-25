@@ -115,11 +115,10 @@ pub fn run_pack(
         builder.add_file(file_name.clone(), file_bytes);
     }
 
-    if let Some(parent_dir) = output_path.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = output_path.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir)?;
         }
-    }
 
     let output_file = File::create(output_path)?;
     let mut writer = BufWriter::new(output_file);
@@ -143,11 +142,10 @@ pub(crate) fn matches_filter(entry_id: u32, entry_name: Option<&str>, filter: Op
     };
 
     let needle_lower = needle.to_ascii_lowercase();
-    if let Some(name) = entry_name {
-        if name.to_ascii_lowercase().contains(&needle_lower) {
+    if let Some(name) = entry_name
+        && name.to_ascii_lowercase().contains(&needle_lower) {
             return true;
         }
-    }
 
     let hex_id = format!("{:08x}", entry_id);
     hex_id.contains(&needle_lower)

@@ -57,8 +57,8 @@ pub fn validate_ini_against_vfs(
             .unwrap_or(section_name.as_str());
 
         // Valida pares .vxl + .hva quando a seção declara Voxel=yes.
-        if is_voxel {
-            if let Some(active_vfs) = vfs {
+        if is_voxel
+            && let Some(active_vfs) = vfs {
                 let voxel_line = find_key_value(&entries, "voxel")
                     .map(|(_, line)| line)
                     .unwrap_or(section_span.start_line);
@@ -93,7 +93,6 @@ pub fn validate_ini_against_vfs(
                     });
                 }
             }
-        }
 
         // Valida chaves de referência direta a assets e seções.
         for (key, value, line_number) in &entries {
@@ -200,8 +199,8 @@ pub fn validate_ini_against_vfs(
                                 "Seção de sequência '[{value}]' não encontrada neste arquivo nem em art.ini."
                             ),
                         });
-                    } else if let Some(active_vfs) = vfs {
-                        if !is_voxel {
+                    } else if let Some(active_vfs) = vfs
+                        && !is_voxel {
                             validate_sequence_frame_budget(
                                 filename,
                                 &doc,
@@ -215,7 +214,6 @@ pub fn validate_ini_against_vfs(
                                 &mut diagnostics,
                             );
                         }
-                    }
                 }
                 _ => {}
             }
@@ -262,9 +260,9 @@ fn validate_section_frame_ranges(
             | ArtReferenceKind::LoopRange
             | ArtReferenceKind::ActiveAnimRange => {
                 // Verifica inconsistência interna LoopStart > LoopEnd mesmo sem VFS.
-                if range.kind == ArtReferenceKind::LoopRange {
-                    if let (Some(start), Some(end)) = (range.start_frame, range.max_frame) {
-                        if start > end {
+                if range.kind == ArtReferenceKind::LoopRange
+                    && let (Some(start), Some(end)) = (range.start_frame, range.max_frame)
+                        && start > end {
                             diagnostics.push(IniDiagnostic {
                                 file: filename.to_string(),
                                 line: range.line_number,
@@ -277,8 +275,6 @@ fn validate_section_frame_ranges(
                                 ),
                             });
                         }
-                    }
-                }
 
                 let Some(max_frame) = range.max_frame else {
                     continue;
@@ -476,7 +472,7 @@ mod tests {
         dir
     }
 
-    fn write_test_shp(dir: &PathBuf, name: &str, sprite_frames: usize, with_paired_shadows: bool) {
+    fn write_test_shp(dir: &std::path::Path, name: &str, sprite_frames: usize, with_paired_shadows: bool) {
         let sprite = ShpFrame {
             x: 1,
             y: 1,

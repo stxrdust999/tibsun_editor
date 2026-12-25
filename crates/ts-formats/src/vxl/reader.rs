@@ -96,7 +96,7 @@ pub fn read_vxl(bytes: &[u8]) -> Result<VxlFile> {
     let body_slice = &bytes[body_offset..tailers_offset];
     let mut sections = Vec::with_capacity(section_header_count);
 
-    for (raw_header, raw_tailer) in raw_headers.into_iter().zip(raw_tailers.into_iter()) {
+    for (raw_header, raw_tailer) in raw_headers.into_iter().zip(raw_tailers) {
         let voxels = decode_section_spans(body_slice, &raw_tailer)?;
         sections.push(VxlSection {
             name: raw_header.name,
@@ -123,7 +123,7 @@ fn decode_embedded_palette(raw: &[u8]) -> Result<Palette> {
 
     // Alguns editores comunitários gravam a paleta embutida do VXL já em 8-bit.
     let mut colors = [Rgb::default(); 256];
-    for (index, chunk) in raw.chunks_exact(3).enumerate() {
+    for (index, chunk) in raw.as_chunks::<3>().0.iter().enumerate() {
         colors[index] = Rgb::new(chunk[0], chunk[1], chunk[2]);
     }
     Ok(Palette { colors })

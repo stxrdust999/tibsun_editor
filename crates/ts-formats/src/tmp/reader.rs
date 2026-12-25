@@ -216,15 +216,14 @@ pub fn render_tmp_rgba(
         max_x = max_x.max(tx0 + tile_w);
         max_y = max_y.max(ty0 + tile_h);
 
-        if include_extra && !show_z {
-            if let Some((ex, ey, ew, eh)) = tile.extra_rect {
+        if include_extra && !show_z
+            && let Some((ex, ey, ew, eh)) = tile.extra_rect {
                 let ey0 = ey + height_shift;
                 min_x = min_x.min(ex);
                 min_y = min_y.min(ey0);
                 max_x = max_x.max(ex + ew as i32);
                 max_y = max_y.max(ey0 + eh as i32);
             }
-        }
     }
 
     let canvas_w = (max_x - min_x).max(1) as u32;
@@ -249,8 +248,8 @@ pub fn render_tmp_rgba(
             &mut rgba,
         );
 
-        if include_extra && !show_z {
-            if let Some((ex, ey, ew, eh)) = tile.extra_rect {
+        if include_extra && !show_z
+            && let Some((ex, ey, ew, eh)) = tile.extra_rect {
                 let extra_base_x = ex - min_x;
                 let extra_base_y = ey - min_y + height_shift;
                 draw_extra_rect(
@@ -265,7 +264,6 @@ pub fn render_tmp_rgba(
                     &mut rgba,
                 );
             }
-        }
     }
 
     (canvas_w, canvas_h, rgba)
@@ -319,15 +317,14 @@ fn draw_isometric_diamond(
                     rgba[out_idx + 1] = depth;
                     rgba[out_idx + 2] = depth;
                     rgba[out_idx + 3] = 255;
-                } else if let Some(&color_index) = tile.iso_pixels.get(pixel_offset) {
-                    if color_index != 0 {
+                } else if let Some(&color_index) = tile.iso_pixels.get(pixel_offset)
+                    && color_index != 0 {
                         let rgb = palette.colors[color_index as usize];
                         rgba[out_idx] = rgb.r;
                         rgba[out_idx + 1] = rgb.g;
                         rgba[out_idx + 2] = rgb.b;
                         rgba[out_idx + 3] = 255;
                     }
-                }
             }
         }
 
@@ -360,8 +357,8 @@ fn draw_extra_rect(
             }
 
             let src_idx = (row * extra_w + col) as usize;
-            if let Some(&color_index) = extra_pixels.get(src_idx) {
-                if color_index != 0 {
+            if let Some(&color_index) = extra_pixels.get(src_idx)
+                && color_index != 0 {
                     let rgb = palette.colors[color_index as usize];
                     let out_idx = ((dst_y as u32 * canvas_w + dst_x as u32) * 4) as usize;
                     rgba[out_idx] = rgb.r;
@@ -369,7 +366,6 @@ fn draw_extra_rect(
                     rgba[out_idx + 2] = rgb.b;
                     rgba[out_idx + 3] = 255;
                 }
-            }
         }
     }
 }

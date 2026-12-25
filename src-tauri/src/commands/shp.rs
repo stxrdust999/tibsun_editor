@@ -567,8 +567,8 @@ pub fn shp_save(
         .ok_or_else(|| format!("documento SHP {shp_id} não encontrado na sessão"))?;
 
     let target = PathBuf::from(&path);
-    if let Some(parent_dir) = target.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = target.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir).map_err(|error| {
                 format!(
                     "falha ao criar diretório '{}': {error}",
@@ -576,7 +576,6 @@ pub fn shp_save(
                 )
             })?;
         }
-    }
 
     doc.shp
         .to_file(&target, mode)

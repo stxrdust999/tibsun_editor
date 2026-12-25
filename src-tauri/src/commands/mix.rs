@@ -269,8 +269,8 @@ pub fn mix_extract_entry(
     };
 
     let destination = PathBuf::from(&dest_path);
-    if let Some(parent_dir) = destination.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = destination.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir).map_err(|error| {
                 format!(
                     "falha ao criar diretório '{}': {error}",
@@ -278,7 +278,6 @@ pub fn mix_extract_entry(
                 )
             })?;
         }
-    }
 
     fs::write(&destination, bytes)
         .map_err(|error| format!("falha ao gravar arquivo extraído '{dest_path}': {error}"))
@@ -362,7 +361,7 @@ pub fn mix_pack(
         files.push((filename.to_string(), path));
     }
 
-    files.sort_by(|left, right| left.0.to_ascii_lowercase().cmp(&right.0.to_ascii_lowercase()));
+    files.sort_by_key(|left| left.0.to_ascii_lowercase());
 
     let mut builder = MixBuilder::new()
         .with_lmd(include_lmd)
@@ -375,8 +374,8 @@ pub fn mix_pack(
     }
 
     let destination = PathBuf::from(&output_path);
-    if let Some(parent_dir) = destination.parent() {
-        if !parent_dir.as_os_str().is_empty() {
+    if let Some(parent_dir) = destination.parent()
+        && !parent_dir.as_os_str().is_empty() {
             fs::create_dir_all(parent_dir).map_err(|error| {
                 format!(
                     "falha ao criar diretório '{}': {error}",
@@ -384,7 +383,6 @@ pub fn mix_pack(
                 )
             })?;
         }
-    }
 
     let mut output_file = File::create(&destination)
         .map_err(|error| format!("falha ao criar arquivo MIX '{output_path}': {error}"))?;
@@ -540,8 +538,8 @@ fn insert_files_into_loaded_mix(
 
     if let Err(error) = replace_result {
         let _ = fs::remove_file(&temp_path);
-        if let Ok(original_file) = File::open(&mix_path) {
-            if let Ok(original_archive) = MixArchive::open(original_file) {
+        if let Ok(original_file) = File::open(&mix_path)
+            && let Ok(original_archive) = MixArchive::open(original_file) {
                 app_state.mix_archives.insert(
                     mix_id,
                     LoadedMix {
@@ -552,7 +550,6 @@ fn insert_files_into_loaded_mix(
                     },
                 );
             }
-        }
         return Err(format!(
             "falha ao substituir arquivo MIX '{}': {error}",
             mix_path.display()
@@ -742,8 +739,8 @@ fn delete_entries_from_loaded_mix(
 
     if let Err(error) = replace_result {
         let _ = fs::remove_file(&temp_path);
-        if let Ok(original_file) = File::open(&mix_path) {
-            if let Ok(original_archive) = MixArchive::open(original_file) {
+        if let Ok(original_file) = File::open(&mix_path)
+            && let Ok(original_archive) = MixArchive::open(original_file) {
                 app_state.mix_archives.insert(
                     mix_id,
                     LoadedMix {
@@ -754,7 +751,6 @@ fn delete_entries_from_loaded_mix(
                     },
                 );
             }
-        }
         return Err(format!(
             "falha ao substituir arquivo MIX '{}': {error}",
             mix_path.display()
@@ -961,8 +957,8 @@ fn copy_entries_between_loaded_mixes(
 
     if let Err(error) = replace_result {
         let _ = fs::remove_file(&temp_path);
-        if let Ok(original_file) = File::open(&target_path) {
-            if let Ok(original_archive) = MixArchive::open(original_file) {
+        if let Ok(original_file) = File::open(&target_path)
+            && let Ok(original_archive) = MixArchive::open(original_file) {
                 app_state.mix_archives.insert(
                     target_mix_id,
                     LoadedMix {
@@ -973,7 +969,6 @@ fn copy_entries_between_loaded_mixes(
                     },
                 );
             }
-        }
         return Err(format!(
             "falha ao substituir arquivo MIX '{}': {error}",
             target_path.display()
@@ -1056,8 +1051,8 @@ fn commit_mix_builder_to_state(
 
     if let Err(error) = replace_result {
         let _ = fs::remove_file(&temp_path);
-        if let Ok(original_file) = File::open(&mix_path) {
-            if let Ok(original_archive) = MixArchive::open(original_file) {
+        if let Ok(original_file) = File::open(&mix_path)
+            && let Ok(original_archive) = MixArchive::open(original_file) {
                 app_state.mix_archives.insert(
                     mix_id,
                     LoadedMix {
@@ -1068,7 +1063,6 @@ fn commit_mix_builder_to_state(
                     },
                 );
             }
-        }
         return Err(format!(
             "falha ao substituir arquivo MIX '{}': {error}",
             mix_path.display()
