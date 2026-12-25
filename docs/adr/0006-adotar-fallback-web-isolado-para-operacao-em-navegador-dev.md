@@ -26,7 +26,7 @@ Precisamos de uma solução definitiva, isolada do código de produção e do ru
 
 * **Zero impacto em produção e no app Tauri nativo:** o fallback nunca pode ser ativado quando `window.__TAURI_INTERNALS__` estiver presente e deve ser eliminado por tree-shaking em builds de produção (`import.meta.env.DEV === false`).
 * **Isolamento arquitetural:** manter `src/services/tauri/commands.ts` enxuto, concentrando a implementação web dev-only em um módulo dedicado (`src/services/tauri/webFallback.ts`).
-* **Fidelidade ao domínio Tiberian Sun:** utilizar a paleta oficial `unittem.pal` (256 cores, índice `0` transparente, `16..31` remap), algoritmo de `Auto-Sombra Isométrica` fiel a `shadows.rs` e exportação de arquivo binário `.shp` válido para a engine Westwood.
+* **Fidelidade ao domínio Tiberian Sun:** utilizar as paletas oficiais embutidas (`unittem.pal` e `cameo.pal`, 256 cores, índice `0` transparente, `16..31` remap), carregamento de `.pal` externos (Westwood 6-bit e JASC-PAL), `Auto-PAL`, algoritmo de `Auto-Sombra Isométrica` fiel a `shadows.rs` e leitura/exportação binária `.shp` válida para a engine Westwood.
 * **Continuidade entre subagentes `/browser`:** persistir automaticamente o documento SHP em `localStorage` (`tibsun_web_agent_shp_v1`) para que etapas sequenciais retomem o trabalho sem perda de estado.
 * **Simplicidade operacional:** evitar processos extras, servidores HTTP auxiliares ou novas dependências de runtime.
 
@@ -48,19 +48,24 @@ Opção escolhida: **"Módulo isolado `src/services/tauri/webFallback.ts` carreg
 
 ### Capacidades de Domínio no Fallback Web
 
-* **Paleta oficial `unittem.pal`:** disponibiliza a paleta canônica de 256 cores do Tiberian Sun para renderização de frames, remap de facção (`16..31`) e Live Preview.
+* **Abertura de arquivos via navegador (`openFileDialog`):** utiliza um `<input type="file">` efêmero e armazena os bytes selecionados em memória sob caminhos virtuais (`web-upload://...`), habilitando os fluxos nativos de abertura da UI sem alterar nenhum componente React.
+* **Leitura binária `.shp` (`shpOpenFile`):** implementa decodificação completa do formato SHP de Tiberian Sun com compressões `0`/`1` (raw), `2` (scanline-length) e `3` (RLE-Zero) e suporte a frames vazios, mantendo paridade com `crates/ts-formats/src/shp/`.
+* **Múltiplas paletas, `cameo.pal` embutida e `palLoadFile`:** mantém registro dinâmico de paletas na sessão web com `unittem.pal` e `cameo.pal` embutidas (256 cores, índice `0` transparente, `16..31` remap de facção), suporta carregamento de arquivos `.pal` externos nos formatos Westwood 6-bit (`768` bytes) e JASC-PAL, e aplica `Auto-PAL` selecionando `cameo.pal` automaticamente para cameos (`60×48` ou nomes `*icon.shp` / `*icnh.shp` / `*cameo*`).
 * **Persistência em `localStorage` (`tibsun_web_agent_shp_v1`):** salva o estado do documento SHP a cada mutação de pixels ou operação de frame e restaura automaticamente quando um novo subagente reabre o estúdio com as mesmas dimensões/contagem de frames.
 * **`Auto-Sombra Isométrica` fiel a `shadows.rs`:** reproduz no navegador a projeção de sombras pareadas (`N / 2`, índice `1`) consistente com o backend Rust.
 * **Exportação binária `.shp` direta:** o botão **Salvar .shp** dispara o download do arquivo `.shp` binário compatível com Tiberian Sun diretamente pelo navegador, permitindo que o usuário edite e salve o sprite após a entrega do agente sem depender de reversão de arquivos.
+
+> **Escopo restrito ao SHP Studio:** operações de filesystem local, navegação de diretórios e leitura/empacotamento de arquivos `.mix` continuam exclusivas do runtime desktop Tauri nativo.
 
 ### Consequências
 
 * Bom, porque elimina edições e reversões manuais em `commands.ts` a cada execução da skill `shp-building-from-image`;
 * Bom, porque evita recarregamentos destrutivos do Vite HMR após a conclusão do fluxo, deixando a aba pronta para inspeção, edição e download pelo usuário;
+* Bom, porque permite abrir, inspecionar e editar sprites `.shp` e paletas `.pal` existentes diretamente no navegador dev (incluindo cameos com `Auto-PAL` para `cameo.pal`) reaproveitando os fluxos nativos da UI sem modificar componentes React;
 * Bom, porque mantém `0` bytes de overhead em produção (tree-shaking) e zero interferência no runtime desktop Tauri;
 * Bom, porque dispensa processos extras ou exposição de portas HTTP locais para IPC;
-* Ruim, porque duplica uma pequena parcela da lógica de manipulação SHP em TypeScript (codificação `.shp` e projeção de sombra), exigindo cuidado para mantê-la alinhada caso o formato ou `shadows.rs` evoluam;
-* Ruim, porque o fallback cobre apenas o subconjunto de comandos necessários ao SHP Studio em navegador dev (operações de filesystem/MIX continuam exclusivas do runtime Tauri nativo).
+* Ruim, porque duplica uma parcela da lógica de manipulação binária em TypeScript (codificação/decodificação `.shp`, parsing `.pal` Westwood 6-bit/JASC-PAL e projeção de sombra), exigindo cuidado para mantê-la alinhada caso `crates/ts-formats/src/shp/`, `crates/ts-formats/src/pal/` ou `shadows.rs` evoluam;
+* Ruim, porque o fallback cobre apenas o subconjunto de comandos necessários ao SHP Studio em navegador dev — operações de filesystem e arquivos `.mix` continuam exclusivas do runtime desktop Tauri nativo.
 
 ## Plano de Implementação
 
@@ -69,11 +74,11 @@ Opção escolhida: **"Módulo isolado `src/services/tauri/webFallback.ts` carreg
   * Documentação da skill local: `.agents/skills/shp-building-from-image/SKILL.md`
   * Documentação arquitetural: `docs/adr/0006-adotar-fallback-web-isolado-para-operacao-em-navegador-dev.md`, `docs/adr/README.md`
 * **Dependências**:
-  * Nenhuma nova dependência NPM ou Cargo; utiliza apenas APIs padrão do navegador (`localStorage`, `Blob`, `ArrayBuffer`, `Uint8Array`) e `import.meta.env.DEV` do Vite.
+  * Nenhuma nova dependência NPM ou Cargo; utiliza apenas APIs padrão do navegador (`<input type="file">`, `File`, `localStorage`, `Blob`, `ArrayBuffer`, `Uint8Array`) e `import.meta.env.DEV` do Vite.
 * **Padrões a seguir**:
   * Guardar todas as rotas de fallback atrás de `import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)` com carregamento sob demanda;
   * Manter tipagem estrita em TypeScript (zero `any`) espelhando os DTOs de `src/types/ipc.ts`;
-  * Preservar a chave de persistência `tibsun_web_agent_shp_v1` e a fidelidade à paleta `unittem.pal` e ao formato `.shp` Westwood.
+  * Preservar a chave de persistência `tibsun_web_agent_shp_v1`, o esquema de caminhos virtuais `web-upload://...` e a paridade com `crates/ts-formats/src/shp/` (compressões `0`/`1`/`2`/`3` e frames vazios), `unittem.pal`, `cameo.pal`, `Auto-PAL` e `.pal` (Westwood 6-bit e JASC-PAL).
 * **Padrões a evitar**:
   * Não importar `webFallback.ts` estaticamente no topo de módulos carregados em produção;
   * Não mascarar erros de IPC quando `window.__TAURI_INTERNALS__` estiver presente;
@@ -82,6 +87,9 @@ Opção escolhida: **"Módulo isolado `src/services/tauri/webFallback.ts` carreg
 ### Verificação
 
 - [x] Em `http://localhost:1420` (navegador dev sem Tauri), o SHP Studio cria, edita, gera `Auto-Sombra Isométrica`, persiste em `localStorage` (`tibsun_web_agent_shp_v1`) e exporta `.shp` binário pelo botão **Salvar .shp**.
+- [x] `openFileDialog` abre arquivos locais via `<input type="file">` efêmero mapeados sob `web-upload://...`, integrando-se aos fluxos nativos de abertura da UI sem alterações em componentes React.
+- [x] `shpOpenFile` decodifica `.shp` de Tiberian Sun com compressões `0`/`1` (raw), `2` (scanline-length), `3` (RLE-Zero) e frames vazios em paridade com `crates/ts-formats/src/shp/`.
+- [x] Sessão web registra múltiplas paletas com `unittem.pal` e `cameo.pal` embutidas, carrega `.pal` externos via `palLoadFile` (Westwood 6-bit 768B e JASC-PAL) e seleciona `cameo.pal` via `Auto-PAL` para cameos (`60×48` ou `*icon.shp` / `*icnh.shp` / `*cameo*`).
 - [x] No runtime Tauri nativo (`npm run tauri dev`), `"__TAURI_INTERNALS__" in window` é verdadeiro e o fallback permanece completamente inativo.
 - [x] Em build de produção (`import.meta.env.DEV === false`), `webFallback.ts` é eliminado via tree-shaking.
 - [x] Skill `.agents/skills/shp-building-from-image/SKILL.md` e índice `docs/adr/README.md` atualizados refletindo o fallback isolado permanente.
@@ -94,7 +102,7 @@ Isola o shim dev-only do SHP Studio em um único módulo carregado dinamicamente
 
 * Bom, porque é permanente, previsível, tree-shaken em produção e inativo no Tauri desktop;
 * Bom, porque preserva a aba editável e exportável (`.shp` binário) para o usuário após o trabalho do agente;
-* Ruim, porque requer manter paridade básica com `shadows.rs` e o encoder `.shp` de `crates/ts-formats`.
+* Ruim, porque requer manter paridade com `shadows.rs`, o codec `.shp` (encoder e decoder) e o parser `.pal` de `crates/ts-formats`.
 
 ### Opção 2: Editar e reverter `commands.ts` manualmente a cada sessão da skill
 
