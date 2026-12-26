@@ -19,18 +19,18 @@ Modding Tiberian Sun today still means juggling **four disconnected 90s/2000s to
 
 | SHP Studio | Voxel Studio |
 | :---: | :---: |
-| ![SHP Studio editing gtcnst.shp with 2:1 live preview and Nod faction remap](docs/screenshots/shp-studio.jpg) | ![Voxel Studio editing harv.vxl in 3D with HVA timeline and GDI remap](docs/screenshots/voxel-studio.jpg) |
-| Pixel editing with live 2:1 isometric preview, `unittem.pal` faction remap (`16..31`), and paired shadows (`gtcnst.shp`). | 3D `.vxl` editor with section inspector, `.hva` playback, TS auto-normals, and faction remap (`harv.vxl`). |
+| ![SHP Studio editing nthand.shp with 2:1 live preview and Nod faction remap](docs/screenshots/shp-studio.jpg) | ![Voxel Studio editing harv.vxl in 3D with HVA timeline and green faction remap](docs/screenshots/voxel-studio.jpg) |
+| Pixel editing with live 2:1 isometric preview, `unittem.pal` faction remap (`16..31`), and paired shadows (`nthand.shp`). | 3D `.vxl` editor with section inspector, `.hva` playback, TS auto-normals, and faction remap (`harv.vxl`). |
 
 | Dual Explorer (MIX ↔ Folder) | Nested MIX & 3D Preview |
 | :---: | :---: |
-| ![Dual Explorer browsing conquer.mix alongside a Windows INI folder with sprite preview](docs/screenshots/dual-explorer-shp.jpg) | ![Dual Explorer inside nested TIBSUN.MIX > local.mix with interactive 3D voxel preview](docs/screenshots/dual-explorer-vxl.jpg) |
-| Side-by-side browsing of `.mix` archives and local folders with instant sprite preview (`conquer.mix`). | Nested archive navigation (`TIBSUN.MIX > local.mix`) with live 3D voxel preview (`harv.vxl`). |
+| ![Dual Explorer browsing conquer.mix alongside the Tiberian Sun folder with sprite preview](docs/screenshots/dual-explorer-shp.jpg) | ![Dual Explorer inside nested TIBSUN.MIX > local.mix with interactive 3D voxel preview](docs/screenshots/dual-explorer-vxl.jpg) |
+| Side-by-side browsing of `.mix` archives and local folders with instant sprite preview (`cybcicon.shp`). | Nested archive navigation (`TIBSUN.MIX > local.mix`) with live 3D voxel preview (`mcv.vxl`). |
 
 | TMP Terrain Viewer | INI Editor & Cross-Validation |
 | :---: | :---: |
-| ![TMP Terrain Viewer inspecting bld01.tem with ExtraData, Z-Buffer, and radar colors](docs/screenshots/tmp-viewer.jpg) | ![INI Editor showing rules.ini with section outline and live VFS diagnostics](docs/screenshots/ini-editor.jpg) |
-| Isometric tile inspection with `ExtraData`, Z-Buffer, sub-tile metadata, and radar colors (`bld01.tem`). | Syntax-highlighted `rules.ini` with section outline and real-time VFS asset diagnostics (`MISSING_IMAGE`). |
+| ![TMP Terrain Viewer inspecting bld02.tem with ExtraData, Z-Buffer, and radar colors](docs/screenshots/tmp-viewer.jpg) | ![INI Editor showing rules.ini with section outline and live VFS diagnostics](docs/screenshots/ini-editor.jpg) |
+| Isometric tile inspection with `ExtraData`, Z-Buffer, sub-tile metadata, and radar colors (`bld02.tem`). | Syntax-highlighted `rules.ini` with section outline and real-time VFS asset diagnostics (`MISSING_IMAGE`). |
 
 ---
 

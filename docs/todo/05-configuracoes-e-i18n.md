@@ -1,6 +1,6 @@
 # 05 — Configurações do Aplicativo e Internacionalização (i18n)
 
-- **Status:** Planejado (fora do escopo da fase atual)
+- **Status:** Concluído ([ADR-0009](../adr/0009-adotar-configuracoes-globais-e-i18n-tipado-com-zustand.md))
 - **Escopo de jogo:** *Command & Conquer: Tiberian Sun* e *Firestorm*
 - **Crates / áreas impactadas:** frontend Workbench (`src/components/workbench/ActivityBar.tsx`, novo módulo `src/features/settings/`, camada de i18n e persistência de preferências), `src-tauri` (opcional para persistência em arquivo de config do sistema)
 
@@ -40,9 +40,9 @@ Organização por abas/seções laterais dentro do modal para suportar crescimen
 - **`src/i18n/`**: dicionários (`pt-BR`, `en-US`), tipos de chaves e hook `useTranslation`;
 - **Sem acoplamento em `crates/ts-formats` / `crates/ts-mod-engine`:** erros de domínio vindos do Rust podem evoluir opcionalmente para códigos estruturados para tradução na camada de UI, sem introduzir strings de UI nos crates de domínio.
 
-## Critérios de Aceitação (Futuro)
+## Critérios de Aceitação
 
-- [ ] Exibir o botão de Configurações no canto inferior da `ActivityBar`, logo abaixo dos botões de pesquisa/logs, abrindo o Modal de Configurações (também acessível por `Ctrl+,`).
-- [ ] Permitir alternar o idioma da interface entre `pt-BR` e `en-US` com atualização instantânea de todos os textos visíveis do Workbench.
-- [ ] Persistir o idioma selecionado e restaurá-lo automaticamente ao reabrir o `tibsun_editor`.
-- [ ] Garantir cobertura tipada das chaves de tradução (sem chaves órfãs ou `any` em TypeScript).
+- [x] Exibir o botão de Configurações no canto inferior da `ActivityBar`, logo abaixo dos botões de pesquisa/logs, abrindo o Modal de Configurações (também acessível por `Ctrl+,`).
+- [x] Permitir alternar o idioma da interface entre `pt-BR` e `en-US` com atualização instantânea de todos os textos visíveis do Workbench.
+- [x] Persistir o idioma selecionado e restaurá-lo automaticamente ao reabrir o `tibsun_editor`.
+- [x] Garantir cobertura tipada das chaves de tradução (sem chaves órfãs ou `any` em TypeScript).

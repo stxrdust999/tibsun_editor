@@ -51,15 +51,16 @@ Detalhamento das entregas da Fase 5 (decisão arquitetural registrada no [ADR-00
 
 ## Melhorias & Backlog Pós-Fase 5
 
-- **Refinamento de `Auto-Sombra Isométrica` (SHP Studio):** evoluir a projeção atual para gerar silhuetas isométricas mais fiéis ao ângulo de luz/volume do Tiberian Sun (e permitir edição assistida de sombra).
-- **Renderizador 3D/VXL → SHP pré-renderizado:** pipeline para renderizar modelos 3D (`.vxl` / `.vox` / `.obj`) em câmera ortográfica isométrica do TS com iluminação direcional e sombra real, gerando sprites `.shp` autênticos sem desenho manual pixel-a-pixel.
-- **Capturas de tela e GIFs no `README.md`:** registrar prints/GIFs reais do Workbench completo após o fechamento da Fase 5.
-- **Suporte a Áudio (`.aud`, `.bag`/`.idx`, `.wav` IMA ADPCM):** detalhado em [docs/todo/01-audio-support.md](todo/01-audio-support.md).
+- [x] **Capturas de tela no `README.md`:** 6 screenshots reais do Workbench (SHP Studio, Voxel Studio, Dual Explorer, TMP Viewer e INI Editor) adicionados em `docs/screenshots/` com `README.md` atualizado em `en-US`.
+- [x] **Configurações do Aplicativo e Internacionalização (`pt-BR` / `en-US`):** botão de Configurações na `ActivityBar` (`Ctrl+,`), modal com seções (Geral/Idioma, Caminhos & Jogo, Editores, Integrações) e camada `src/i18n/` tipada com Zustand ([ADR-0009](adr/0009-adotar-configuracoes-globais-e-i18n-tipado-com-zustand.md)).
+- [ ] **Refinamento de `Auto-Sombra Isométrica` (SHP Studio):** evoluir a projeção atual para gerar silhuetas isométricas mais fiéis ao ângulo de luz/volume do Tiberian Sun (e permitir edição assistida de sombra).
+- [ ] **Renderizador 3D/VXL → SHP pré-renderizado:** pipeline para renderizar modelos 3D (`.vxl` / `.vox` / `.obj`) em câmera ortográfica isométrica do TS com iluminação direcional e sombra real, gerando sprites `.shp` autênticos sem desenho manual pixel-a-pixel.
+- [ ] **Suporte a Áudio (`.aud`, `.bag`/`.idx`, `.wav` IMA ADPCM):** detalhado em [docs/todo/01-audio-support.md](todo/01-audio-support.md).
 
 ---
 
 ## Referências
 
-- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0008`)
+- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0009`)
 - [docs/ai/implementation-plan.md](ai/implementation-plan.md) — Plano técnico bruto original da sessão de concepção
 - [docs/todo/README.md](todo/README.md) — Backlog futuro
