@@ -13,3 +13,8 @@ Esta pasta reúne especificações de backlog para funcionalidades planejadas pa
 - [01 — Suporte de Áudio de Tiberian Sun / Firestorm (`.aud`, `.bag`/`.idx`, `.wav`)](01-audio-support.md) — `planejado`
 - [02 — Refinamentos do Dual Explorer, Escrita MIX e Documentação](02-dual-explorer-e-mix-refinamentos.md) — `planejado`
 - [03 — Servidor MCP Integrado ao `tibsun_editor`](03-mcp-server-integrado.md) — `planejado`
+- [04 — Macros / Wizards de Adição de Assets (Construções e Entidades)](04-macro-adicionar-asset.md) — `planejado`
+- [05 — Configurações do Aplicativo e Internacionalização (i18n)](05-configuracoes-e-i18n.md) — `planejado`
+- [06 — Modo Transacional Opt-in e Histórico de Desfazer/Refazer (`Ctrl+Z` / `Ctrl+Y`)](06-modo-transacional-e-undo-redo.md) — `planejado`
+- [07 — Melhorias e Correções Encontradas em Uso em Produção](07-melhorias-e-correcoes-de-uso-em-producao.md) — `planejado`
+- [08 — Melhorias de Câmera 3D e Cor de Fundo no VXL Studio](08-vxl-studio-camera-e-fundo.md) — `planejado`
