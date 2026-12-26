@@ -1,0 +1,22 @@
+# Hooks Git locais com paridade ao .github/workflows/ci.yml
+# Para pular temporariamente em um commit WIP: LEFTHOOK=0 git commit ...
+
+pre-commit:
+  parallel: true
+  commands:
+    frontend-typecheck:
+      glob: "{package.json,tsconfig*.json,vite.config.*,src/**/*.{ts,tsx,js,jsx,css}}"
+      run: npx tsc --noEmit
+    rust-clippy:
+      glob: "{Cargo.toml,Cargo.lock,**/*.{rs,toml}}"
+      run: cargo clippy --workspace --all-targets -- -D warnings
+
+pre-push:
+  parallel: true
+  commands:
+    frontend-build:
+      glob: "{package.json,tsconfig*.json,vite.config.*,index.html,src/**/*.{ts,tsx,js,jsx,css}}"
+      run: npm run build
+    rust-tests:
+      glob: "{Cargo.toml,Cargo.lock,**/*.{rs,toml}}"
+      run: cargo test --workspace
