@@ -41,7 +41,7 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
   - **Reabrir aba fechada (`Ctrl+Shift+T`):** manter uma pilha de abas fechadas recentemente no `useWorkbenchStore` (preservando `kind`, caminho/referência do asset e contexto mínimo para reabertura) e restaurar a última aba fechada ao pressionar `Ctrl+Shift+T`;
   - **Abrir aba vazia:** adicionar botão `+` na barra de abas (e atalho opcional `Ctrl+T`) que cria uma nova aba vazia (`kind: 'empty'` / tela inicial) exibindo a mesma visualização de boas-vindas/ações rápidas mostrada quando não há nenhuma aba aberta.
 
-### 5. [Bug] Layout Quebra ao Abrir Painel Inferior (`Problemas` / `Logs`) no Dual Explorer (e Auditar Demais Telas)
+### 5. ~~[Bug] Layout Quebra ao Abrir Painel Inferior (`Problemas` / `Logs`) no Dual Explorer (e Auditar Demais Telas)~~ ✅ Concluído
 - **Cenário real:** ao abrir o painel inferior de **Problemas / Logs** (`BottomPanel`) enquanto a aba **Dual Explorer** está ativa, a área principal do `Dual Explorer` colapsa/quebra visualmente (fica praticamente toda preta, exibindo apenas parte do cabeçalho de um painel e o divisor deslocado).
 - **Investigação e comportamento esperado:**
   - Auditar o container de layout vertical (`react-resizable-panels`, `min-h-0`, `h-full`, `flex-1` e `id`/persistência dos painéis) quando o `BottomPanel` é montado/expandido;
@@ -61,14 +61,14 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
   - Persistir o nível de zoom atual (ex.: em preferência de sessão no `useWorkbenchStore` / `SHP Studio`) ao alternar entre previews de `.shp` consecutivos, em vez de resetar para o default a cada troca de arquivo;
   - Manter um botão/atalho rápido para resetar o zoom (`100%` / *Fit to view*, ex.: `Ctrl+0`) quando o usuário quiser retornar ao enquadramento padrão.
 
-### 8. [Bug] Salvar SHP Editado de Dentro de um MIX Abre "Salvar Como" em Vez de Sobrescrever no MIX
+### 8. ~~[Bug] Salvar SHP Editado de Dentro de um MIX Abre "Salvar Como" em Vez de Sobrescrever no MIX~~ ✅ Concluído
 - **Cenário real:** ao abrir um `.shp` diretamente de dentro de um `.mix`, editá-lo no `SHP Studio` e acionar **Salvar**, o editor dispara a janela de *"Salvar Como"* do Windows em vez de atualizar o arquivo original dentro do `.mix`, impedindo o fluxo direto de edição in-place.
 - **Comportamento esperado:**
   - Quando o asset aberto no `SHP Studio` (e auditar também outros editores como `INI Editor`) tiver origem em uma entrada de `.mix` carregado, **Salvar (`Ctrl+S`)** deve sobrescrever diretamente os bytes daquela entrada no `.mix` original de forma atômica (via `MixBuilder`, preservando nome, ID/hash Westwood, ordenação `id as i32` e `local mix database.dat`), atualizando o estado em memória do `.mix` aberto;
   - Manter **"Salvar Como..." (`Ctrl+Shift+S`)** como opção explícita separada para exportar uma cópia solta no disco do Windows;
   - Quando o `.mix` for aninhado (MIX dentro de MIX), suportar reempacotamento em cadeia até o `.mix` raiz em disco (ou sinalizar claramente caso o alvo seja somente leitura).
 
-### 9. [Bug] Fechar Aba com Alterações Não Salvas Não Pede Confirmação (Arquivo Novo e Pré-existente)
+### 9. ~~[Bug] Fechar Aba com Alterações Não Salvas Não Pede Confirmação (Arquivo Novo e Pré-existente)~~ ✅ Concluído
 - **Cenário real:** ao criar um arquivo novo (ex.: novo `.shp`), editá-lo e fechar a aba sem salvar, o aplicativo fecha diretamente sem pedir confirmação, descartando o trabalho silenciosamente.
 - **Investigação e comportamento esperado:**
   - Garantir que toda aba com estado sujo (`isDirty: true` — seja **arquivo novo** recém-criado ou **arquivo pré-existente** editado, vindo do disco ou de dentro de um `.mix`) exiba indicador visual de alteração não salva (ex.: bolinha na aba) e **exija confirmação antes de fechar** (via clique no `×`, `Ctrl+W`, fechar todas as abas ou encerrar a janela do app);
@@ -83,8 +83,8 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
 - [ ] Navegar com `↑` e `↓` funciona de forma fluida no `MIX Explorer` e no `Dual Explorer`, com auto-scroll e abertura via `Enter`.
 - [ ] Tentar renomear um arquivo para um nome já existente (inclusive diferindo apenas em maiúsculas/minúsculas) dispara um alerta claro e impede sobrescrita silenciosa.
 - [ ] `Ctrl+W` fecha a aba ativa, `Ctrl+Shift+T` reabre abas fechadas na ordem LIFO e o botão `+` (ou atalho) abre uma nova aba vazia com a tela inicial padrão do Workbench.
-- [ ] Abrir, redimensionar e fechar o painel de `Problemas` / `Logs` preserva a visualização íntegra no `Dual Explorer` e em todas as demais telas/estúdios do Workbench.
+- [x] Abrir, redimensionar e fechar o painel de `Problemas` / `Logs` preserva a visualização íntegra no `Dual Explorer` e em todas as demais telas/estúdios do Workbench.
 - [ ] Alternar entre abas e navegar no `MIX Explorer` / `Dual Explorer` preserva posição de scroll, filtros e seleção por padrão, e o botão de **Pin** permite fixar um painel (`.mix`/pasta ou preview) no `Dual Explorer`.
 - [ ] Trocar de um `.shp` para outro mantém o último nível de zoom escolhido pelo usuário até que ele altere ou resete manualmente.
-- [ ] Editar um `.shp` aberto a partir de um `.mix` e acionar **Salvar (`Ctrl+S`)** sobrescreve diretamente a entrada original dentro do `.mix` sem abrir o diálogo *"Salvar Como"* do Windows (deixando a exportação solta apenas em **"Salvar Como..."**).
-- [ ] Fechar qualquer aba (ou o app) com alterações não salvas — seja arquivo novo ou pré-existente — exibe confirmação (*Salvar* / *Descartar* / *Cancelar*) antes de encerrar.
+- [x] Editar um `.shp` aberto a partir de um `.mix` e acionar **Salvar (`Ctrl+S`)** sobrescreve diretamente a entrada original dentro do `.mix` sem abrir o diálogo *"Salvar Como"* do Windows (deixando a exportação solta apenas em **"Salvar Como..."**).
+- [x] Fechar qualquer aba (ou o app) com alterações não salvas — seja arquivo novo ou pré-existente — exibe confirmação (*Salvar* / *Descartar* / *Cancelar*) antes de encerrar.
