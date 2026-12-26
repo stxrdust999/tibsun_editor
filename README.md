@@ -13,7 +13,24 @@ Modding Tiberian Sun today still means juggling **four disconnected 90s/2000s to
 
 `tibsun_editor` unifies this workflow into a single **IDE-style Workbench** with a layered VFS (mod files + base game `.mix` archives), native Rust binary codecs, live cross-file validation (`INI ↔ SHP/VXL/Cameo`), and a hybrid pipeline (**Mod Project** mode with incremental builds + **Standalone** direct editing of `.mix`/`.shp`).
 
-> *Workbench screenshots and GIFs will be added in an upcoming documentation pass.*
+---
+
+## Screenshots
+
+| SHP Studio | Voxel Studio |
+| :---: | :---: |
+| ![SHP Studio editing gtcnst.shp with 2:1 live preview and Nod faction remap](docs/screenshots/shp-studio.jpg) | ![Voxel Studio editing harv.vxl in 3D with HVA timeline and GDI remap](docs/screenshots/voxel-studio.jpg) |
+| Pixel editing with live 2:1 isometric preview, `unittem.pal` faction remap (`16..31`), and paired shadows (`gtcnst.shp`). | 3D `.vxl` editor with section inspector, `.hva` playback, TS auto-normals, and faction remap (`harv.vxl`). |
+
+| Dual Explorer (MIX ↔ Folder) | Nested MIX & 3D Preview |
+| :---: | :---: |
+| ![Dual Explorer browsing conquer.mix alongside a Windows INI folder with sprite preview](docs/screenshots/dual-explorer-shp.jpg) | ![Dual Explorer inside nested TIBSUN.MIX > local.mix with interactive 3D voxel preview](docs/screenshots/dual-explorer-vxl.jpg) |
+| Side-by-side browsing of `.mix` archives and local folders with instant sprite preview (`conquer.mix`). | Nested archive navigation (`TIBSUN.MIX > local.mix`) with live 3D voxel preview (`harv.vxl`). |
+
+| TMP Terrain Viewer | INI Editor & Cross-Validation |
+| :---: | :---: |
+| ![TMP Terrain Viewer inspecting bld01.tem with ExtraData, Z-Buffer, and radar colors](docs/screenshots/tmp-viewer.jpg) | ![INI Editor showing rules.ini with section outline and live VFS diagnostics](docs/screenshots/ini-editor.jpg) |
+| Isometric tile inspection with `ExtraData`, Z-Buffer, sub-tile metadata, and radar colors (`bld01.tem`). | Syntax-highlighted `rules.ini` with section outline and real-time VFS asset diagnostics (`MISSING_IMAGE`). |
 
 ---
 
