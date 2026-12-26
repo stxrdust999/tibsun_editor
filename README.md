@@ -1,8 +1,14 @@
-# tibsun_editor
+<p align="center">
+  <img src="src/assets/tibsun-logo-neon.png" alt="TibSun Editor" width="420" />
+</p>
 
-Modern desktop studio built with **Rust + Tauri v2 + React** for creating, inspecting, and packaging **Command & Conquer: Tiberian Sun / Firestorm** mods.
+<p align="center">
+  Modern desktop studio built with <strong>Rust + Tauri v2 + React</strong> for creating, inspecting, and packaging <strong>Command &amp; Conquer: Tiberian Sun / Firestorm</strong> mods.
+</p>
 
-### The problem it solves
+---
+
+## The problem it solves
 
 Modding Tiberian Sun today still means juggling **four disconnected 90s/2000s tools**:
 
