@@ -94,7 +94,7 @@ export function WelcomeView() {
   const handleCreateCameo = async () => {
     try {
       const shpInfo = await shpCreateNew("cameo.shp", 60, 48, 1);
-      openShpTab(shpInfo);
+      openShpTab(shpInfo, { initialDirty: true });
       addLog("success", "SHP", "Novo Cameo 60×48 criado.");
     } catch (error) {
       addLog("error", "SHP", `Erro ao criar Cameo: ${String(error)}`);
@@ -104,7 +104,7 @@ export function WelcomeView() {
   const handleCreateSprite = async () => {
     try {
       const shpInfo = await shpCreateNew("unidade.shp", 48, 48, 8);
-      openShpTab(shpInfo);
+      openShpTab(shpInfo, { initialDirty: true });
       addLog("success", "SHP", "Novo sprite 48×48 (8 frames) criado.");
     } catch (error) {
       addLog("error", "SHP", `Erro ao criar sprite: ${String(error)}`);
@@ -129,7 +129,7 @@ export function WelcomeView() {
       if (filePaths.length === 0) return;
 
       const shpInfo = await shpImportPng(filePaths, activePaletteId, "floyd-steinberg", true);
-      openShpTab(shpInfo);
+      openShpTab(shpInfo, { initialDirty: true });
     } catch (error) {
       addLog("error", "SHP", `Erro ao importar PNGs: ${String(error)}`);
     }
@@ -155,7 +155,7 @@ export function WelcomeView() {
 
     try {
       const vxlInfo = await vxlCreateNew("unidade_3d.vxl", 24, 24, 16, activePaletteId);
-      openVxlTab(vxlInfo);
+      openVxlTab(vxlInfo, { initialDirty: true });
       addLog("success", "VXL", `Novo VXL "${vxlInfo.name}" criado (24×24×16).`);
     } catch (error) {
       addLog("error", "VXL", `Erro ao criar VXL: ${String(error)}`);
@@ -195,7 +195,7 @@ export function WelcomeView() {
       });
       if (typeof selected !== "string") return;
       const vxlInfo = await vxlImportExternal(selected, activePaletteId, 48);
-      openVxlTab(vxlInfo);
+      openVxlTab(vxlInfo, { initialDirty: true });
       addLog(
         "success",
         "VXL",
@@ -227,8 +227,8 @@ export function WelcomeView() {
   };
 
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center overflow-y-auto bg-zinc-900/95 p-8 text-zinc-200">
-      <div className="w-full max-w-2xl space-y-8">
+    <div className="flex h-full w-full flex-col items-center overflow-y-auto bg-zinc-900/95 p-8 text-zinc-200">
+      <div className="my-auto w-full max-w-2xl space-y-8">
         {/* hero header - section */}
         <div className="flex items-center gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10">

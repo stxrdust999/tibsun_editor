@@ -37,23 +37,25 @@ interface WorkbenchState {
   tmpDocuments: Record<number, TmpInfoDto>;
   /** Filenames of SHP documents marked dirty during the current editing session. */
   modifiedShpNames: string[];
+  /** Imperative save handlers registered by mounted studio editors, indexed by tab ID. */
+  tabSaveHandlers: Record<string, () => Promise<boolean>>;
   logs: WorkbenchLogEntry[];
   openDualExplorerTab: () => void;
   openModProjectTab: () => void;
   openShpTab: (
     shpInfo: ShpInfoDto,
-    source?: { mixId?: number; entryId?: number },
+    source?: { mixId?: number; entryId?: number; initialDirty?: boolean },
   ) => void;
   updateShpInfo: (shpInfo: ShpInfoDto) => void;
   openIniTab: (
     iniInfo: IniInfoDto,
-    source?: { mixId?: number; entryId?: number },
+    source?: { mixId?: number; entryId?: number; initialDirty?: boolean },
   ) => void;
   updateIniDocument: (iniId: number, content: string, sections: IniSectionDto[]) => void;
   updateIniPath: (iniId: number, path: string, name?: string) => void;
   openVxlTab: (
     vxlInfo: VxlInfoDto,
-    source?: { mixId?: number; entryId?: number },
+    source?: { mixId?: number; entryId?: number; initialDirty?: boolean },
   ) => void;
   updateVxlDocument: (vxlInfo: VxlInfoDto) => void;
   updateVxlSectionMeta: (vxlId: number, sectionMeta: VxlSectionMetaDto) => void;
@@ -61,6 +63,9 @@ interface WorkbenchState {
     tmpInfo: TmpInfoDto,
     source?: { mixId?: number; entryId?: number },
   ) => void;
+  registerTabSaveHandler: (tabId: string, handler: () => Promise<boolean>) => void;
+  unregisterTabSaveHandler: (tabId: string) => void;
+  saveTabById: (tabId: string) => Promise<boolean>;
   closeTab: (tabId: string) => Promise<void>;
   setActiveTab: (tabId: string) => void;
   setTabDirty: (shpId: number, dirty: boolean) => void;
@@ -105,6 +110,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   vxlDocuments: {},
   tmpDocuments: {},
   modifiedShpNames: [],
+  tabSaveHandlers: {},
   logs: [
     {
       id: "boot-0",
@@ -172,6 +178,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         };
       }
 
+      const initialDirty = source?.initialDirty ?? false;
+      let nextModifiedShpNames = state.modifiedShpNames;
+
+      if (initialDirty && shpInfo.name) {
+        const lowerName = shpInfo.name.toLowerCase();
+        const alreadyTracked = state.modifiedShpNames.some(
+          (trackedName) => trackedName.toLowerCase() === lowerName,
+        );
+        if (!alreadyTracked) nextModifiedShpNames = [...state.modifiedShpNames, shpInfo.name];
+      }
+
       const newTab: TabItem = {
         id: tabId,
         title: shpInfo.name,
@@ -179,13 +196,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         shpId: shpInfo.shpId,
         mixId: source?.mixId,
         entryId: source?.entryId,
-        dirty: false,
+        dirty: initialDirty,
       };
 
       return {
         tabs: [...state.tabs, newTab],
         activeTabId: tabId,
         shpDocuments: updatedDocuments,
+        modifiedShpNames: nextModifiedShpNames,
       };
     });
   },
@@ -226,7 +244,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         iniId: iniInfo.iniId,
         mixId: source?.mixId,
         entryId: source?.entryId,
-        dirty: false,
+        dirty: source?.initialDirty ?? false,
       };
 
       return {
@@ -302,7 +320,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         vxlId: vxlInfo.vxlId,
         mixId: source?.mixId,
         entryId: source?.entryId,
-        dirty: false,
+        dirty: source?.initialDirty ?? false,
       };
 
       return {
@@ -379,6 +397,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
   },
 
+  registerTabSaveHandler: (tabId, handler) => {
+    set((state) => ({
+      tabSaveHandlers: {
+        ...state.tabSaveHandlers,
+        [tabId]: handler,
+      },
+    }));
+  },
+
+  unregisterTabSaveHandler: (tabId) => {
+    set((state) => {
+      if (!(tabId in state.tabSaveHandlers)) return state;
+      const nextTabSaveHandlers = { ...state.tabSaveHandlers };
+      delete nextTabSaveHandlers[tabId];
+      return { tabSaveHandlers: nextTabSaveHandlers };
+    });
+  },
+
+  saveTabById: async (tabId) => {
+    const saveHandler = get().tabSaveHandlers[tabId];
+    if (!saveHandler) return false;
+    return saveHandler();
+  },
+
   closeTab: async (tabId) => {
     const targetTab = get().tabs.find((tab) => tab.id === tabId);
     if (!targetTab) return;
@@ -440,10 +482,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const nextIniDocuments = { ...state.iniDocuments };
       const nextVxlDocuments = { ...state.vxlDocuments };
       const nextTmpDocuments = { ...state.tmpDocuments };
+      const nextTabSaveHandlers = { ...state.tabSaveHandlers };
       if (targetTab.shpId !== undefined) delete nextShpDocuments[targetTab.shpId];
       if (targetTab.iniId !== undefined) delete nextIniDocuments[targetTab.iniId];
       if (targetTab.vxlId !== undefined) delete nextVxlDocuments[targetTab.vxlId];
       if (targetTab.tmpId !== undefined) delete nextTmpDocuments[targetTab.tmpId];
+      delete nextTabSaveHandlers[tabId];
 
       if (remainingTabs.length === 0) {
         return {
@@ -460,6 +504,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           iniDocuments: nextIniDocuments,
           vxlDocuments: nextVxlDocuments,
           tmpDocuments: nextTmpDocuments,
+          tabSaveHandlers: nextTabSaveHandlers,
         };
       }
 
@@ -476,6 +521,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         iniDocuments: nextIniDocuments,
         vxlDocuments: nextVxlDocuments,
         tmpDocuments: nextTmpDocuments,
+        tabSaveHandlers: nextTabSaveHandlers,
       };
     });
   },

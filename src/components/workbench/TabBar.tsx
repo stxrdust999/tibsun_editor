@@ -4,11 +4,23 @@ import { ShpFamilyAlertModal } from "../../features/shp-studio/components/ShpFam
 import { findUnmodifiedShpFamilySiblings } from "../../features/shp-studio/utils/shpFamilyGuard";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type { TabItem } from "../../types/ipc";
+import { UnsavedChangesModal } from "./UnsavedChangesModal";
 
 interface PendingCloseAlert {
   tabId: string;
   fileName: string;
   unmodifiedSiblings: string[];
+}
+
+/** Waits up to `maxFrames` animation frames for a newly activated studio to register its save handler. */
+async function waitForTabSaveHandler(tabId: string, maxFrames = 20): Promise<boolean> {
+  for (let frame = 0; frame < maxFrames; frame += 1) {
+    if (useWorkbenchStore.getState().tabSaveHandlers[tabId]) return true;
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => resolve());
+    });
+  }
+  return Boolean(useWorkbenchStore.getState().tabSaveHandlers[tabId]);
 }
 
 /**
@@ -18,22 +30,26 @@ interface PendingCloseAlert {
 export function TabBar() {
   const tabs = useWorkbenchStore((state) => state.tabs);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
-  const shpDocuments = useWorkbenchStore((state) => state.shpDocuments);
-  const modifiedShpNames = useWorkbenchStore((state) => state.modifiedShpNames);
   const setActiveTab = useWorkbenchStore((state) => state.setActiveTab);
+  const saveTabById = useWorkbenchStore((state) => state.saveTabById);
   const closeTab = useWorkbenchStore((state) => state.closeTab);
 
   const [pendingCloseAlert, setPendingCloseAlert] = useState<PendingCloseAlert | null>(null);
+  const [pendingUnsavedTab, setPendingUnsavedTab] = useState<TabItem | null>(null);
+  const [isSavingTab, setIsSavingTab] = useState(false);
 
-  /** Intercepts closing modified SHP tabs to warn about unmodified sibling animation sprites. */
-  const handleRequestCloseTab = async (tab: TabItem) => {
+  /** Runs the SHP animation-family guard (when applicable) and closes the target tab. */
+  const proceedToCloseTab = async (tab: TabItem) => {
     if (tab.kind === "shp" && tab.shpId !== undefined) {
-      const shpDocument = shpDocuments[tab.shpId];
+      const storeState = useWorkbenchStore.getState();
+      const shpDocument = storeState.shpDocuments[tab.shpId];
       const fileName = shpDocument?.name ?? tab.title;
       const lowerName = fileName.toLowerCase();
       const wasModified =
         tab.dirty ||
-        modifiedShpNames.some((trackedName) => trackedName.toLowerCase() === lowerName);
+        storeState.modifiedShpNames.some(
+          (trackedName) => trackedName.toLowerCase() === lowerName,
+        );
 
       if (wasModified) {
         try {
@@ -41,7 +57,7 @@ export function TabBar() {
             name: fileName,
             path: shpDocument?.path ?? null,
             mixId: tab.mixId,
-            modifiedShpNames,
+            modifiedShpNames: storeState.modifiedShpNames,
           });
           if (unmodifiedSiblings.length > 0) {
             setPendingCloseAlert({
@@ -58,6 +74,48 @@ export function TabBar() {
     }
 
     await closeTab(tab.id);
+  };
+
+  /** Prompts before closing dirty tabs, otherwise delegates directly to SHP guard and close. */
+  const handleRequestCloseTab = async (tab: TabItem) => {
+    if (tab.dirty) {
+      setPendingUnsavedTab(tab);
+      return;
+    }
+
+    await proceedToCloseTab(tab);
+  };
+
+  /** Activates the pending tab if needed, invokes its save handler, and closes only on success. */
+  const handleSaveAndClosePendingTab = async () => {
+    if (!pendingUnsavedTab || isSavingTab) return;
+
+    const targetTab = pendingUnsavedTab;
+    setIsSavingTab(true);
+    try {
+      if (
+        useWorkbenchStore.getState().activeTabId !== targetTab.id ||
+        !useWorkbenchStore.getState().tabSaveHandlers[targetTab.id]
+      ) {
+        setActiveTab(targetTab.id);
+        await waitForTabSaveHandler(targetTab.id);
+      }
+
+      const saved = await saveTabById(targetTab.id);
+      setPendingUnsavedTab(null);
+      if (saved) await proceedToCloseTab(targetTab);
+    } finally {
+      setIsSavingTab(false);
+    }
+  };
+
+  /** Discards unsaved changes for the pending tab and proceeds to close it. */
+  const handleDiscardAndClosePendingTab = async () => {
+    if (!pendingUnsavedTab || isSavingTab) return;
+
+    const targetTab = pendingUnsavedTab;
+    setPendingUnsavedTab(null);
+    await proceedToCloseTab(targetTab);
   };
 
   return (
@@ -134,6 +192,22 @@ export function TabBar() {
           })}
         </div>
       </header>
+
+      {/* unsaved changes close guard - component */}
+      <UnsavedChangesModal
+        isOpen={pendingUnsavedTab !== null}
+        title="Salvar alterações antes de fechar?"
+        description="A aba abaixo possui alterações não salvas que serão perdidas se você não salvá-las."
+        itemNames={pendingUnsavedTab ? [pendingUnsavedTab.title] : []}
+        confirmSaveLabel="Salvar"
+        discardLabel="Descartar alterações"
+        isSaving={isSavingTab}
+        onSave={() => void handleSaveAndClosePendingTab()}
+        onDiscard={() => void handleDiscardAndClosePendingTab()}
+        onCancel={() => {
+          if (!isSavingTab) setPendingUnsavedTab(null);
+        }}
+      />
 
       {/* shp animation family close guard - component */}
       <ShpFamilyAlertModal

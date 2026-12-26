@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -20,8 +21,20 @@ import { BottomPanel } from "./BottomPanel";
 import { QuickOpenModal } from "./QuickOpenModal";
 import { StatusBar } from "./StatusBar";
 import { TabBar } from "./TabBar";
+import { UnsavedChangesModal } from "./UnsavedChangesModal";
 import { WelcomeView } from "./WelcomeView";
 import { WorkbenchBreadcrumbBar } from "./WorkbenchBreadcrumbBar";
+
+/** Waits up to `maxFrames` animation frames for a newly activated studio to register its save handler. */
+async function waitForTabSaveHandler(tabId: string, maxFrames = 20): Promise<boolean> {
+  for (let frame = 0; frame < maxFrames; frame += 1) {
+    if (useWorkbenchStore.getState().tabSaveHandlers[tabId]) return true;
+    await new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => resolve());
+    });
+  }
+  return Boolean(useWorkbenchStore.getState().tabSaveHandlers[tabId]);
+}
 
 /**
  * Root 4-zone IDE workbench shell composing the Activity Bar, resizable MIX Explorer sidebar,
@@ -45,6 +58,8 @@ export function WorkbenchLayout() {
   const refreshModProjectStatus = useModProjectStore((state) => state.refreshStatus);
   const attachModProjectListeners = useModProjectStore((state) => state.attachEventListeners);
   const isResizingRef = useRef(false);
+  const [showExitConfirmModal, setShowExitConfirmModal] = useState(false);
+  const [isSavingBeforeExit, setIsSavingBeforeExit] = useState(false);
 
   /** Loads default palettes, detects local TS installs, and hydrates any open mod project on startup. */
   useEffect(() => {
@@ -75,6 +90,32 @@ export function WorkbenchLayout() {
       if (cleanup) cleanup();
     };
   }, [attachModProjectListeners]);
+
+  /** Intercepts desktop window close requests when any open tab has unsaved changes. */
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+
+    void getCurrentWindow()
+      .onCloseRequested((event) => {
+        const currentDirtyTabs = useWorkbenchStore.getState().tabs.filter((tab) => tab.dirty);
+        if (currentDirtyTabs.length === 0) return;
+
+        event.preventDefault();
+        setShowExitConfirmModal(true);
+      })
+      .then((stopListening) => {
+        if (disposed) stopListening();
+        else unlisten = stopListening;
+      });
+
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`). */
   useEffect(() => {
@@ -128,6 +169,41 @@ export function WorkbenchLayout() {
   }, [setSidebarWidth]);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const dirtyTabs = tabs.filter((tab) => tab.dirty);
+
+  /** Saves every dirty tab sequentially (activating unmounted studios first) and exits only if all succeed. */
+  const handleSaveAllAndExit = async () => {
+    if (isSavingBeforeExit) return;
+
+    setIsSavingBeforeExit(true);
+    try {
+      const dirtyTabsToSave = useWorkbenchStore.getState().tabs.filter((tab) => tab.dirty);
+      for (const dirtyTab of dirtyTabsToSave) {
+        if (!useWorkbenchStore.getState().tabSaveHandlers[dirtyTab.id]) {
+          useWorkbenchStore.getState().setActiveTab(dirtyTab.id);
+          await waitForTabSaveHandler(dirtyTab.id);
+        }
+
+        const saved = await useWorkbenchStore.getState().saveTabById(dirtyTab.id);
+        if (!saved) {
+          setShowExitConfirmModal(false);
+          return;
+        }
+      }
+
+      setShowExitConfirmModal(false);
+      await getCurrentWindow().destroy();
+    } finally {
+      setIsSavingBeforeExit(false);
+    }
+  };
+
+  /** Discards all unsaved changes and immediately terminates the desktop window. */
+  const handleDiscardAllAndExit = async () => {
+    if (isSavingBeforeExit) return;
+    setShowExitConfirmModal(false);
+    await getCurrentWindow().destroy();
+  };
 
   const handleStartSidebarResize = () => {
     isResizingRef.current = true;
@@ -186,21 +262,26 @@ export function WorkbenchLayout() {
           <WorkbenchBreadcrumbBar />
 
           {/* active studio viewport & resizable bottom panel - section */}
-          {bottomPanelOpen ? (
-            <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-              <ResizablePanel defaultSize="72%" minSize="30%">
-                <main className="h-full w-full overflow-hidden">{renderActiveViewport()}</main>
-              </ResizablePanel>
+          <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
+            <ResizablePanel id="workbench-main" defaultSize="72%" minSize="30%">
+              <main className="h-full w-full overflow-hidden">{renderActiveViewport()}</main>
+            </ResizablePanel>
 
-              <ResizableHandle withHandle />
+            {bottomPanelOpen && (
+              <>
+                <ResizableHandle withHandle />
 
-              <ResizablePanel defaultSize="28%" minSize="12%" maxSize="70%">
-                <BottomPanel />
-              </ResizablePanel>
-            </ResizablePanelGroup>
-          ) : (
-            <main className="min-h-0 flex-1 overflow-hidden">{renderActiveViewport()}</main>
-          )}
+                <ResizablePanel
+                  id="workbench-bottom"
+                  defaultSize="28%"
+                  minSize="12%"
+                  maxSize="70%"
+                >
+                  <BottomPanel />
+                </ResizablePanel>
+              </>
+            )}
+          </ResizablePanelGroup>
         </div>
       </div>
 
@@ -209,6 +290,22 @@ export function WorkbenchLayout() {
 
       {/* quick open modal - component */}
       <QuickOpenModal />
+
+      {/* unsaved changes exit guard - component */}
+      <UnsavedChangesModal
+        isOpen={showExitConfirmModal}
+        title="Salvar alterações antes de sair?"
+        description="Existem abas com alterações não salvas. Deseja salvá-las antes de encerrar o TibSun Editor?"
+        itemNames={dirtyTabs.map((tab) => tab.title)}
+        confirmSaveLabel="Salvar tudo e sair"
+        discardLabel="Descartar e sair"
+        isSaving={isSavingBeforeExit}
+        onSave={() => void handleSaveAllAndExit()}
+        onDiscard={() => void handleDiscardAllAndExit()}
+        onCancel={() => {
+          if (!isSavingBeforeExit) setShowExitConfirmModal(false);
+        }}
+      />
     </div>
   );
 }

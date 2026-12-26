@@ -406,6 +406,20 @@ export async function shpSave(
   await invoke<void>("shp_save", { shpId, path, compression });
 }
 
+/** Saves an open SHP document back into its origin MIX archive entry and returns updated MIX metadata. */
+export async function shpSaveToMix(
+  shpId: number,
+  mixId: number,
+  entryId: number,
+  compression: ShpCompressionMode,
+): Promise<MixInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webShpSaveToMix(shpId, mixId, entryId, compression);
+  }
+  return invoke<MixInfoDto>("shp_save_to_mix", { shpId, mixId, entryId, compression });
+}
+
 /** Imports one or more PNG files into a new quantized SHP document using the active palette. */
 export async function shpImportPng(
   paths: string[],
@@ -518,6 +532,19 @@ export async function iniSave(iniId: number, path: string): Promise<void> {
   await invoke<void>("ini_save", { iniId, path });
 }
 
+/** Saves an open INI document back into its origin MIX archive entry and returns updated MIX metadata. */
+export async function iniSaveToMix(
+  iniId: number,
+  mixId: number,
+  entryId: number,
+): Promise<MixInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webIniSaveToMix(iniId, mixId, entryId);
+  }
+  return invoke<MixInfoDto>("ini_save_to_mix", { iniId, mixId, entryId });
+}
+
 /** Closes and releases an open INI document from backend memory. */
 export async function iniClose(iniId: number): Promise<void> {
   await invoke<void>("ini_close", { iniId });
@@ -605,6 +632,19 @@ export async function vxlRecalculateNormals(
 /** Saves an open VXL document to disk at the given path. */
 export async function vxlSave(vxlId: number, path: string): Promise<void> {
   await invoke<void>("vxl_save", { vxlId, path });
+}
+
+/** Saves an open VXL document back into its origin MIX archive entry and returns updated MIX metadata. */
+export async function vxlSaveToMix(
+  vxlId: number,
+  mixId: number,
+  entryId: number,
+): Promise<MixInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webVxlSaveToMix(vxlId, mixId, entryId);
+  }
+  return invoke<MixInfoDto>("vxl_save_to_mix", { vxlId, mixId, entryId });
 }
 
 /** Imports an external MagicaVoxel `.vox` or Wavefront `.obj` file into a new quantized VXL document. */

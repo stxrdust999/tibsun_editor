@@ -2,6 +2,7 @@ import type {
   DetectedGameInstallDto,
   DialogFileFilter,
   GameStatusDto,
+  MixInfoDto,
   PaletteDto,
   PaletteSummaryDto,
   RgbTuple,
@@ -1266,4 +1267,38 @@ export async function webShpSave(
   downloadAnchor.click();
   downloadAnchor.remove();
   URL.revokeObjectURL(objectUrl);
+}
+
+/** Rejects direct MIX write-back in browser-only development mode. */
+export async function webShpSaveToMix(
+  _shpId: number,
+  _mixId: number,
+  _entryId: number,
+  _compression: ShpCompressionMode,
+): Promise<MixInfoDto> {
+  throw new Error(
+    "Salvar SHP diretamente em arquivos .mix não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
+  );
+}
+
+/** Rejects direct MIX write-back for INI files in browser-only development mode. */
+export async function webIniSaveToMix(
+  _iniId: number,
+  _mixId: number,
+  _entryId: number,
+): Promise<MixInfoDto> {
+  throw new Error(
+    "Salvar INI diretamente em arquivos .mix não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
+  );
+}
+
+/** Rejects direct MIX write-back for VXL files in browser-only development mode. */
+export async function webVxlSaveToMix(
+  _vxlId: number,
+  _mixId: number,
+  _entryId: number,
+): Promise<MixInfoDto> {
+  throw new Error(
+    "Salvar VXL diretamente em arquivos .mix não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
+  );
 }
