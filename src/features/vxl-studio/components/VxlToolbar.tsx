@@ -39,6 +39,7 @@ export interface VxlToolbarProps {
   onImportExternal: () => void;
   onLoadHva: () => void;
   onSave: () => void;
+  onSaveAs: () => void;
 }
 
 interface VoxelToolDefinition {
@@ -81,6 +82,7 @@ export function VxlToolbar({
   onImportExternal,
   onLoadHva,
   onSave,
+  onSaveAs,
 }: VxlToolbarProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/95 px-2.5 py-1.5 text-xs text-zinc-200 select-none">
@@ -230,12 +232,24 @@ export function VxlToolbar({
 
         <button
           type="button"
+          title="Salvar Modelo VXL (Ctrl+S)"
           disabled={isSaving || isBusy}
           onClick={onSave}
           className="flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 font-medium text-zinc-950 hover:bg-amber-500 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
           <span>{isSaving ? 'Salvando...' : 'Salvar .vxl'}</span>
+        </button>
+
+        <button
+          type="button"
+          title="Salvar Modelo VXL como novo arquivo em disco (Ctrl+Shift+S)"
+          disabled={isSaving || isBusy}
+          onClick={onSaveAs}
+          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+        >
+          <Save className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden lg:inline">Salvar Como...</span>
         </button>
       </div>
     </div>

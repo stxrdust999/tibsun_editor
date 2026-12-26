@@ -64,6 +64,8 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   const activeTab = useWorkbenchStore((state) =>
     state.tabs.find((tab) => tab.kind === 'shp' && tab.shpId === shpId),
   );
+  const registerTabSaveHandler = useWorkbenchStore((state) => state.registerTabSaveHandler);
+  const unregisterTabSaveHandler = useWorkbenchStore((state) => state.unregisterTabSaveHandler);
   const modifiedShpNames = useWorkbenchStore((state) => {
     const candidate = (state as { modifiedShpNames?: readonly string[] }).modifiedShpNames;
     return candidate ?? EMPTY_MODIFIED_SHP_NAMES;
@@ -115,6 +117,19 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
     setPendingSaveSiblings(null);
     void saveDocument(compression);
   }, [compression, saveDocument]);
+
+  /** Prompts for a new disk destination regardless of whether the SHP originated from a MIX. */
+  const handleRequestSaveAs = useCallback(async (): Promise<void> => {
+    if (!shpInfo || isSaving) return;
+    await saveDocument(compression, { saveAs: true });
+  }, [compression, isSaving, saveDocument, shpInfo]);
+
+  /** Registers the tab save handler so dirty-close prompts can persist this SHP document. */
+  useEffect(() => {
+    const tabId = `shp-${shpId}`;
+    registerTabSaveHandler(tabId, async () => saveDocument(compression));
+    return () => unregisterTabSaveHandler(tabId);
+  }, [compression, registerTabSaveHandler, saveDocument, shpId, unregisterTabSaveHandler]);
 
   /** Ensures a default palette is loaded if SHP Studio mounts before palette bootstrap finishes. */
   useEffect(() => {
@@ -174,7 +189,8 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void handleRequestSave();
+        if (event.shiftKey) void handleRequestSaveAs();
+        else void handleRequestSave();
         return;
       }
 
@@ -196,7 +212,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFrameIndex, handleRequestSave, redo, setActiveFrameIndex, shpInfo, undo]);
+  }, [activeFrameIndex, handleRequestSave, handleRequestSaveAs, redo, setActiveFrameIndex, shpInfo, undo]);
 
   const handleLivePixelsChange = useCallback((liveBuffer: Uint8Array): void => {
     setLivePreviewPixels(liveBuffer);
@@ -269,6 +285,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
           onRedo={redo}
           onCompressionChange={setCompression}
           onSave={() => void handleRequestSave()}
+          onSaveAs={() => void handleRequestSaveAs()}
           onImportPng={() => void importPngFrames()}
           onExportPng={() => void exportPngFrames()}
           onZoomIn={handleZoomIn}

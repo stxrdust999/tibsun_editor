@@ -8,11 +8,14 @@ import {
   shpGetFrameIndices,
   shpImportPng,
   shpSave,
+  shpSaveToMix,
   shpUpdateFrameIndices,
 } from '../../../services/tauri/commands';
+import { useMixStore } from '../../../stores/useMixStore';
 import { usePaletteStore } from '../../../stores/usePaletteStore';
 import { useWorkbenchStore } from '../../../stores/useWorkbenchStore';
 import type { ShpCompressionMode, ShpFrameOp, ShpInfoDto } from '../../../types/ipc';
+import { evictMixThumbnails } from '../../mix-explorer/utils/thumbnailCache';
 
 const MAX_HISTORY_PER_FRAME = 50;
 
@@ -38,7 +41,10 @@ export interface UseShpDocumentResult {
   undo: () => void;
   redo: () => void;
   executeFrameOp: (op: ShpFrameOp) => Promise<void>;
-  saveDocument: (compression: ShpCompressionMode) => Promise<void>;
+  saveDocument: (
+    compression: ShpCompressionMode,
+    options?: { saveAs?: boolean },
+  ) => Promise<boolean>;
   importPngFrames: () => Promise<void>;
   exportPngFrames: () => Promise<void>;
 }
@@ -247,27 +253,61 @@ export function useShpDocument(shpId: number): UseShpDocumentResult {
     [addLog, setTabDirty, shpId, shpInfo, updateShpInfo],
   );
 
+  /** Persists the SHP either back into its source MIX archive in-place or to a disk `.shp` path. */
   const saveDocument = useCallback(
-    async (compression: ShpCompressionMode): Promise<void> => {
-      if (!shpInfo) return;
+    async (
+      compression: ShpCompressionMode,
+      options?: { saveAs?: boolean },
+    ): Promise<boolean> => {
+      if (!shpInfo) return false;
       setIsSaving(true);
       try {
-        let targetPath = shpInfo.path;
+        const activeTab = useWorkbenchStore
+          .getState()
+          .tabs.find((tab) => tab.kind === 'shp' && tab.shpId === shpId);
+
+        /** Saves back into the source MIX archive in-place when not explicitly saving as a new file. */
+        if (
+          !options?.saveAs &&
+          !shpInfo.path &&
+          activeTab?.mixId !== undefined &&
+          activeTab?.entryId !== undefined
+        ) {
+          const updatedMix = await shpSaveToMix(
+            shpId,
+            activeTab.mixId,
+            activeTab.entryId,
+            compression,
+          );
+          useMixStore.getState().refreshMixFromDto(updatedMix);
+          evictMixThumbnails(activeTab.mixId);
+          setTabDirty(shpId, false);
+          addLog(
+            'success',
+            'SHP Studio',
+            `Entrada "${shpInfo.name}" salva em "${updatedMix.name}" (${compression}).`,
+          );
+          return true;
+        }
+
+        let targetPath = options?.saveAs ? null : shpInfo.path;
         if (!targetPath) {
           targetPath = await saveFileDialog({
-            title: 'Salvar arquivo SHP',
+            title: options?.saveAs ? 'Salvar arquivo SHP como...' : 'Salvar arquivo SHP',
             defaultPath: shpInfo.name.endsWith('.shp') ? shpInfo.name : `${shpInfo.name}.shp`,
             filters: [{ name: 'Westwood SHP', extensions: ['shp'] }],
           });
         }
-        if (!targetPath) return;
+        if (!targetPath) return false;
 
         await shpSave(shpId, targetPath, compression);
         updateShpInfo({ ...shpInfo, path: targetPath });
         setTabDirty(shpId, false);
         addLog('success', 'SHP Studio', `Arquivo salvo em "${targetPath}" (${compression}).`);
+        return true;
       } catch (error) {
         addLog('error', 'SHP Studio', `Erro ao salvar SHP: ${String(error)}`);
+        return false;
       } finally {
         setIsSaving(false);
       }
@@ -293,7 +333,7 @@ export function useShpDocument(shpId: number): UseShpDocumentResult {
       if (paths.length === 0) return;
 
       const importedInfo = await shpImportPng(paths, activePaletteId, 'floyd-steinberg', true);
-      openShpTab(importedInfo);
+      openShpTab(importedInfo, { initialDirty: true });
       addLog(
         'success',
         'SHP Studio',

@@ -19,6 +19,7 @@ export interface IniToolbarProps {
   errorCount: number;
   warningCount: number;
   onSave: () => void;
+  onSaveAs: () => void;
   onValidateNow: () => void;
 }
 
@@ -36,6 +37,7 @@ export function IniToolbar({
   errorCount,
   warningCount,
   onSave,
+  onSaveAs,
   onValidateNow,
 }: IniToolbarProps) {
   return (
@@ -138,6 +140,18 @@ export function IniToolbar({
             <Save className="h-3.5 w-3.5" />
           )}
           Salvar .ini
+        </button>
+
+        {/* save ini as - action */}
+        <button
+          type="button"
+          onClick={onSaveAs}
+          disabled={isSaving}
+          className="inline-flex h-7 items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
+          title="Salvar arquivo INI como novo arquivo em disco (Ctrl+Shift+S)"
+        >
+          <Save className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden lg:inline">Salvar Como...</span>
         </button>
       </div>
     </div>

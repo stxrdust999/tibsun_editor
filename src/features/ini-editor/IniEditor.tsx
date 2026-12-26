@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   iniSave,
+  iniSaveToMix,
   iniUpdateContent,
   iniValidate,
   saveFileDialog,
@@ -8,6 +9,7 @@ import {
   vfsOpenAssetAsVxl,
 } from "../../services/tauri/commands";
 import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
+import { useMixStore } from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type { IniSectionDto } from "../../types/ipc";
@@ -44,6 +46,8 @@ export function IniEditor({ iniId }: IniEditorProps) {
   const updateIniDocument = useWorkbenchStore((state) => state.updateIniDocument);
   const updateIniPath = useWorkbenchStore((state) => state.updateIniPath);
   const setIniTabDirty = useWorkbenchStore((state) => state.setIniTabDirty);
+  const registerTabSaveHandler = useWorkbenchStore((state) => state.registerTabSaveHandler);
+  const unregisterTabSaveHandler = useWorkbenchStore((state) => state.unregisterTabSaveHandler);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const allDiagnostics = useDiagnosticsStore((state) => state.diagnostics);
@@ -164,39 +168,89 @@ export function IniEditor({ iniId }: IniEditorProps) {
     void runValidation();
   }, [runValidation]);
 
-  const handleSave = useCallback(async (): Promise<void> => {
-    const currentDoc = useWorkbenchStore.getState().iniDocuments[iniId];
-    if (!currentDoc || isSaving) return;
+  /** Persists the INI either back into its source MIX archive in-place or to a disk `.ini` path. */
+  const handleSave = useCallback(
+    async (options?: { saveAs?: boolean }): Promise<boolean> => {
+      const currentDoc = useWorkbenchStore.getState().iniDocuments[iniId];
+      if (!currentDoc || isSaving) return false;
 
-    if (debounceTimerRef.current !== null) {
-      window.clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-
-    setIsSaving(true);
-    try {
-      await syncContentWithBackend();
-
-      let targetPath = currentDoc.path;
-      if (!targetPath) {
-        targetPath = await saveFileDialog({
-          title: "Salvar arquivo INI",
-          defaultPath: currentDoc.name,
-          filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
-        });
-        if (!targetPath) return;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
       }
 
-      await iniSave(iniId, targetPath);
-      updateIniPath(iniId, targetPath, extractFileName(targetPath));
-      setIniTabDirty(iniId, false);
-      addLog("success", "INI", `Arquivo "${extractFileName(targetPath)}" salvo em disco.`);
-    } catch (error) {
-      addLog("error", "INI", `Erro ao salvar "${currentDoc.name}": ${String(error)}`);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, updateIniPath]);
+      setIsSaving(true);
+      try {
+        await syncContentWithBackend();
+
+        const activeTab = useWorkbenchStore
+          .getState()
+          .tabs.find((tab) => tab.kind === "ini" && tab.iniId === iniId);
+
+        /** Saves back into the source MIX archive in-place when not explicitly saving as a new file. */
+        if (
+          !options?.saveAs &&
+          !currentDoc.path &&
+          activeTab?.mixId !== undefined &&
+          activeTab?.entryId !== undefined
+        ) {
+          const updatedMix = await iniSaveToMix(iniId, activeTab.mixId, activeTab.entryId);
+          useMixStore.getState().refreshMixFromDto(updatedMix);
+          setIniTabDirty(iniId, false);
+          addLog("success", "INI", `Entrada "${currentDoc.name}" salva em "${updatedMix.name}".`);
+          return true;
+        }
+
+        let targetPath = options?.saveAs ? null : currentDoc.path;
+        if (!targetPath) {
+          targetPath = await saveFileDialog({
+            title: options?.saveAs ? "Salvar arquivo INI como..." : "Salvar arquivo INI",
+            defaultPath: currentDoc.name,
+            filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
+          });
+          if (!targetPath) return false;
+        }
+
+        await iniSave(iniId, targetPath);
+        updateIniPath(iniId, targetPath, extractFileName(targetPath));
+        setIniTabDirty(iniId, false);
+        addLog("success", "INI", `Arquivo "${extractFileName(targetPath)}" salvo em disco.`);
+        return true;
+      } catch (error) {
+        addLog("error", "INI", `Erro ao salvar "${currentDoc.name}": ${String(error)}`);
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, updateIniPath],
+  );
+
+  /** Registers the tab save handler so dirty-close prompts can persist this INI document. */
+  useEffect(() => {
+    const tabId = `ini-${iniId}`;
+    registerTabSaveHandler(tabId, () => handleSave());
+    return () => unregisterTabSaveHandler(tabId);
+  }, [handleSave, iniId, registerTabSaveHandler, unregisterTabSaveHandler]);
+
+  /** Registers `Ctrl+Shift+S` (Save As) and fallback `Ctrl+S` shortcuts outside CodeMirror. */
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+      if (event.shiftKey) {
+        event.preventDefault();
+        void handleSave({ saveAs: true });
+        return;
+      }
+      if (!event.defaultPrevented) {
+        event.preventDefault();
+        void handleSave();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [handleSave]);
 
   /**
    * Opens a SHP sprite (or fallback VXL voxel model when `Voxel=yes` / SHP missing)
@@ -259,6 +313,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
           errorCount={errorCount}
           warningCount={warningCount}
           onSave={() => void handleSave()}
+          onSaveAs={() => void handleSave({ saveAs: true })}
           onValidateNow={handleValidateNow}
         />
 

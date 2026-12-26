@@ -40,6 +40,7 @@ export interface StudioToolbarProps {
   onRedo: () => void;
   onCompressionChange: (mode: ShpCompressionMode) => void;
   onSave: () => void;
+  onSaveAs: () => void;
   onImportPng: () => void;
   onExportPng: () => void;
   onZoomIn: () => void;
@@ -88,6 +89,7 @@ export function StudioToolbar({
   onRedo,
   onCompressionChange,
   onSave,
+  onSaveAs,
   onImportPng,
   onExportPng,
   onZoomIn,
@@ -249,12 +251,24 @@ export function StudioToolbar({
 
         <button
           type="button"
+          title="Salvar SHP (Ctrl+S)"
           disabled={isSaving}
           onClick={onSave}
           className="flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 font-medium text-zinc-950 hover:bg-amber-500 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
           <span>{isSaving ? 'Salvando...' : 'Salvar .shp'}</span>
+        </button>
+
+        <button
+          type="button"
+          title="Salvar SHP como novo arquivo em disco (Ctrl+Shift+S)"
+          disabled={isSaving}
+          onClick={onSaveAs}
+          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+        >
+          <Save className="h-3.5 w-3.5 text-amber-400" />
+          <span className="hidden lg:inline">Salvar Como...</span>
         </button>
 
         <button

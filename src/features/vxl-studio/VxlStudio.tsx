@@ -9,7 +9,9 @@ import {
   vxlLoadHvaFile,
   vxlRecalculateNormals,
   vxlSave,
+  vxlSaveToMix,
 } from '../../services/tauri/commands';
+import { useMixStore } from '../../stores/useMixStore';
 import { usePaletteStore } from '../../stores/usePaletteStore';
 import { useWorkbenchStore } from '../../stores/useWorkbenchStore';
 import type { HvaMatrix3x4, RgbTuple, VxlEditOp } from '../../types/ipc';
@@ -50,6 +52,8 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
   const updateVxlDocument = useWorkbenchStore((state) => state.updateVxlDocument);
   const updateVxlSectionMeta = useWorkbenchStore((state) => state.updateVxlSectionMeta);
   const setVxlTabDirty = useWorkbenchStore((state) => state.setVxlTabDirty);
+  const registerTabSaveHandler = useWorkbenchStore((state) => state.registerTabSaveHandler);
+  const unregisterTabSaveHandler = useWorkbenchStore((state) => state.unregisterTabSaveHandler);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const palettes = usePaletteStore((state) => state.palettes);
@@ -337,7 +341,7 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
     setIsBusy(true);
     try {
       const imported = await vxlImportExternal(selected, activePaletteId ?? 0, 48);
-      openVxlTab(imported);
+      openVxlTab(imported, { initialDirty: true });
       addLog('success', 'VXL Studio', `Modelo "${imported.name}" importado para VXL 3D.`);
     } catch (error) {
       addLog('error', 'VXL Studio', `Falha ao importar modelo externo: ${String(error)}`);
@@ -372,33 +376,72 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
     }
   }, [addLog, updateVxlDocument, vxlId]);
 
-  const handleSave = useCallback(async (): Promise<void> => {
-    if (!vxlInfo) return;
+  /** Persists the VXL either back into its source MIX archive in-place or to a disk `.vxl` path. */
+  const handleSave = useCallback(
+    async (options?: { saveAs?: boolean }): Promise<boolean> => {
+      if (!vxlInfo || isSaving) return false;
 
-    let targetPath = vxlInfo.path;
-    if (!targetPath) {
-      targetPath = await saveFileDialog({
-        title: 'Salvar Modelo VXL',
-        defaultPath: vxlInfo.name.toLowerCase().endsWith('.vxl')
-          ? vxlInfo.name
-          : `${vxlInfo.name}.vxl`,
-        filters: [{ name: 'Westwood VXL', extensions: ['vxl'] }],
-      });
-    }
-    if (!targetPath) return;
+      const activeTab = useWorkbenchStore
+        .getState()
+        .tabs.find((tab) => tab.kind === 'vxl' && tab.vxlId === vxlId);
 
-    setIsSaving(true);
-    try {
-      await vxlSave(vxlId, targetPath);
-      updateVxlDocument({ ...vxlInfo, path: targetPath });
-      setVxlTabDirty(vxlId, false);
-      addLog('success', 'VXL Studio', `Arquivo salvo em "${targetPath}".`);
-    } catch (error) {
-      addLog('error', 'VXL Studio', `Falha ao salvar .vxl: ${String(error)}`);
-    } finally {
-      setIsSaving(false);
-    }
-  }, [addLog, setVxlTabDirty, updateVxlDocument, vxlId, vxlInfo]);
+      /** Saves back into the source MIX archive in-place when not explicitly saving as a new file. */
+      if (
+        !options?.saveAs &&
+        !vxlInfo.path &&
+        activeTab?.mixId !== undefined &&
+        activeTab?.entryId !== undefined
+      ) {
+        setIsSaving(true);
+        try {
+          const updatedMix = await vxlSaveToMix(vxlId, activeTab.mixId, activeTab.entryId);
+          useMixStore.getState().refreshMixFromDto(updatedMix);
+          setVxlTabDirty(vxlId, false);
+          addLog('success', 'VXL Studio', `Entrada "${vxlInfo.name}" salva em "${updatedMix.name}".`);
+          return true;
+        } catch (error) {
+          addLog('error', 'VXL Studio', `Falha ao salvar .vxl no MIX: ${String(error)}`);
+          return false;
+        } finally {
+          setIsSaving(false);
+        }
+      }
+
+      let targetPath = options?.saveAs ? null : vxlInfo.path;
+      if (!targetPath) {
+        targetPath = await saveFileDialog({
+          title: options?.saveAs ? 'Salvar Modelo VXL como...' : 'Salvar Modelo VXL',
+          defaultPath: vxlInfo.name.toLowerCase().endsWith('.vxl')
+            ? vxlInfo.name
+            : `${vxlInfo.name}.vxl`,
+          filters: [{ name: 'Westwood VXL', extensions: ['vxl'] }],
+        });
+      }
+      if (!targetPath) return false;
+
+      setIsSaving(true);
+      try {
+        await vxlSave(vxlId, targetPath);
+        updateVxlDocument({ ...vxlInfo, path: targetPath });
+        setVxlTabDirty(vxlId, false);
+        addLog('success', 'VXL Studio', `Arquivo salvo em "${targetPath}".`);
+        return true;
+      } catch (error) {
+        addLog('error', 'VXL Studio', `Falha ao salvar .vxl: ${String(error)}`);
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [addLog, isSaving, setVxlTabDirty, updateVxlDocument, vxlId, vxlInfo],
+  );
+
+  /** Registers the tab save handler so dirty-close prompts can persist this VXL document. */
+  useEffect(() => {
+    const tabId = `vxl-${vxlId}`;
+    registerTabSaveHandler(tabId, () => handleSave());
+    return () => unregisterTabSaveHandler(tabId);
+  }, [handleSave, registerTabSaveHandler, unregisterTabSaveHandler, vxlId]);
 
   const handleLoadPaletteFromDisk = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
@@ -443,7 +486,8 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void handleSave();
+        if (event.shiftKey) void handleSave({ saveAs: true });
+        else void handleSave();
         return;
       }
 
@@ -494,6 +538,7 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
           onImportExternal={() => void handleImportExternal()}
           onLoadHva={() => void handleLoadHva()}
           onSave={() => void handleSave()}
+          onSaveAs={() => void handleSave({ saveAs: true })}
         />
 
         {/* webgl 3d viewport - component */}
