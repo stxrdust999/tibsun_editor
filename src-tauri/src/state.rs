@@ -11,6 +11,9 @@ use ts_formats::shp::ShpFile;
 use ts_formats::tmp::TmpFile;
 use ts_formats::vxl::{HvaFile, VxlFile};
 use ts_mod_engine::vfs::GameVfs;
+use ts_mod_engine::{ModBuildReport, ModManifest};
+
+use crate::watcher::ModWatcherHandle;
 
 /// Origem de um arquivo MIX carregado em memória (arquivo em disco ou MIX aninhado em buffer).
 pub enum MixSource {
@@ -124,6 +127,15 @@ pub struct LoadedTmp {
     pub tmp: TmpFile,
 }
 
+/// Projeto de mod (`tibsun.mod.toml`) mantido aberto na sessão do editor.
+pub struct LoadedModProject {
+    pub project_dir: PathBuf,
+    pub manifest: ModManifest,
+    pub last_build: Option<ModBuildReport>,
+    pub watch_enabled: bool,
+    pub hot_sync_enabled: bool,
+}
+
 /// Estado compartilhado entre todos os comandos IPC do backend Tauri.
 pub struct AppState {
     next_id: u64,
@@ -135,6 +147,8 @@ pub struct AppState {
     pub tmp_documents: HashMap<u64, LoadedTmp>,
     pub game_vfs: Option<GameVfs>,
     pub game_dir: Option<PathBuf>,
+    pub active_project: Option<LoadedModProject>,
+    pub project_watcher: Option<ModWatcherHandle>,
 }
 
 impl Default for AppState {
@@ -164,6 +178,8 @@ impl AppState {
             tmp_documents: HashMap::new(),
             game_vfs: None,
             game_dir: None,
+            active_project: None,
+            project_watcher: None,
         };
 
         let loaded_palettes = palettes_dir

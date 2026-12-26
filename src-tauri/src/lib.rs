@@ -2,10 +2,11 @@
 
 pub mod commands;
 pub mod state;
+pub mod watcher;
 
 use std::sync::Mutex;
 
-use crate::commands::{fs_browse, game, ini, mix, pal, shp, tmp, vxl};
+use crate::commands::{fs_browse, game, ini, mix, mod_project, pal, shp, tmp, vxl};
 use crate::state::AppState;
 
 /// Inicializa e executa a aplicação desktop Tauri v2 com plugins, estado global e comandos IPC.
@@ -79,6 +80,16 @@ pub fn run() {
             tmp::tmp_open_from_mix,
             tmp::tmp_close,
             tmp::tmp_render,
+            mod_project::mod_project_init,
+            mod_project::mod_project_open,
+            mod_project::mod_project_close,
+            mod_project::mod_project_get_status,
+            mod_project::mod_project_save_manifest,
+            mod_project::mod_project_build,
+            mod_project::mod_project_sync,
+            mod_project::mod_project_deactivate,
+            mod_project::mod_project_set_watch,
+            mod_project::mod_project_list_files,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar aplicação Tauri");

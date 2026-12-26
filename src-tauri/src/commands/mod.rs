@@ -4,6 +4,7 @@ pub mod fs_browse;
 pub mod game;
 pub mod ini;
 pub mod mix;
+pub mod mod_project;
 pub mod pal;
 pub mod shp;
 pub mod tmp;

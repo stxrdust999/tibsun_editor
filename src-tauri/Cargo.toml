@@ -22,6 +22,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog.workspace = true
 tauri-plugin-opener = "2"
 image.workspace = true
+notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-formats = { path = "../crates/ts-formats" }
