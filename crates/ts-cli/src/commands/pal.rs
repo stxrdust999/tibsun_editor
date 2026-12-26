@@ -14,8 +14,7 @@ pub fn run_info(file_path: &Path) -> CliResult<()> {
     println!("Size: {} bytes (256 colors, 6-bit Westwood PAL)", raw_bytes.len());
     println!();
     println!("Sample colors (indices 0..15):");
-    for index in 0..16 {
-        let color = palette.colors[index];
+    for (index, &color) in palette.colors.iter().enumerate().take(16) {
         println!(
             "  [{:3}] rgb({:3}, {:3}, {:3})  #{:02X}{:02X}{:02X}",
             index, color.r, color.g, color.b, color.r, color.g, color.b
@@ -24,8 +23,7 @@ pub fn run_info(file_path: &Path) -> CliResult<()> {
 
     println!();
     println!("House remap range (indices 16..31):");
-    for index in 16..32 {
-        let color = palette.colors[index];
+    for (index, &color) in palette.colors.iter().enumerate().skip(16).take(16) {
         println!(
             "  [{:3}] rgb({:3}, {:3}, {:3})  #{:02X}{:02X}{:02X}",
             index, color.r, color.g, color.b, color.r, color.g, color.b

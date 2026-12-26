@@ -154,12 +154,11 @@ fn find_nearest_index(
     let mut best_index: u8 = 1;
     let mut best_distance: i32 = i32::MAX;
 
-    for index in 1..256usize {
+    for (index, &color) in palette.colors.iter().enumerate().skip(1) {
         if lock_remap && (TS_REMAP_START..=TS_REMAP_END).contains(&index) {
             continue;
         }
 
-        let color = palette.colors[index];
         let delta_r = target_r - color.r as i32;
         let delta_g = target_g - color.g as i32;
         let delta_b = target_b - color.b as i32;

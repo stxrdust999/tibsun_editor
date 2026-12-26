@@ -411,8 +411,7 @@ fn nearest_palette_index(palette: &Palette, target: Rgb) -> u8 {
     let mut best_index = 1u8;
     let mut best_distance = i32::MAX;
 
-    for index in 1..256usize {
-        let candidate = palette.colors[index];
+    for (index, &candidate) in palette.colors.iter().enumerate().skip(1) {
         let dr = candidate.r as i32 - target.r as i32;
         let dg = candidate.g as i32 - target.g as i32;
         let db = candidate.b as i32 - target.b as i32;
