@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Box, Columns2, FileCode2, FileImage, Home, Map, X } from "lucide-react";
+import { Box, Columns2, FileCode2, FileImage, Home, Map, Package, X } from "lucide-react";
 import { ShpFamilyAlertModal } from "../../features/shp-studio/components/ShpFamilyAlertModal";
 import { findUnmodifiedShpFamilySiblings } from "../../features/shp-studio/utils/shpFamilyGuard";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -97,6 +97,8 @@ export function TabBar() {
                   <Home className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 ) : tab.kind === "dual-explorer" ? (
                   <Columns2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                ) : tab.kind === "mod-project" ? (
+                  <Package className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 ) : tab.kind === "ini" ? (
                   <FileCode2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                 ) : tab.kind === "vxl" ? (

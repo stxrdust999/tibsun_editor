@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
+  Eye,
   FolderArchive,
   FolderCog,
   FolderOpen,
+  FolderSync,
   Globe,
   Loader2,
   Lock,
+  Package,
   Palette,
   RefreshCw,
   ShieldCheck,
@@ -27,6 +30,7 @@ import {
 import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
 import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
+import { useModProjectStore } from "../../stores/useModProjectStore";
 import { REMAP_PRESETS, usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type { RgbTuple } from "../../types/ipc";
@@ -54,9 +58,11 @@ function formatCompactGamePath(path: string): string {
  */
 export function StatusBar() {
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
+  const openModProjectTab = useWorkbenchStore((state) => state.openModProjectTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const diagnostics = useDiagnosticsStore((state) => state.diagnostics);
+  const modProject = useModProjectStore((state) => state.project);
 
   const gameDir = useGameStore((state) => state.gameDir);
   const detectedInstalls = useGameStore((state) => state.detectedInstalls);
@@ -373,6 +379,31 @@ export function StatusBar() {
           <FolderArchive className="h-3 w-3" />
           {rootMixCount} MIX aberto{rootMixCount === 1 ? "" : "s"}
         </span>
+
+        {/* active mod project chip - action */}
+        {modProject && (
+          <button
+            type="button"
+            onClick={openModProjectTab}
+            title={`Projeto de Mod: ${modProject.manifest.name} (${modProject.projectDir})`}
+            className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200 transition-colors hover:bg-amber-500/20"
+          >
+            <Package className="h-3 w-3 shrink-0 text-amber-400" />
+            <span className="max-w-36 truncate font-medium">{modProject.manifest.name}</span>
+            {modProject.watchEnabled && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1 font-mono text-[9px] text-sky-300">
+                <Eye className="h-2.5 w-2.5" />
+                Watch
+              </span>
+            )}
+            {modProject.syncStatus.active && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1 font-mono text-[9px] text-emerald-300">
+                <FolderSync className="h-2.5 w-2.5" />
+                Synced
+              </span>
+            )}
+          </button>
+        )}
 
         {/* web dev fallback indicator - section */}
         {webFallbackActive && (

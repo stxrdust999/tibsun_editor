@@ -10,6 +10,7 @@ import {
   FolderOpen,
   ImagePlus,
   Map,
+  Package,
   Search,
   Terminal,
   Upload,
@@ -33,6 +34,7 @@ import {
   vxlOpenFile,
 } from "../../services/tauri/commands";
 import { useMixStore } from "../../stores/useMixStore";
+import { useModProjectStore } from "../../stores/useModProjectStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 
@@ -50,6 +52,7 @@ export function ActivityBar() {
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openDualExplorerTab = useWorkbenchStore((state) => state.openDualExplorerTab);
+  const openModProjectTab = useWorkbenchStore((state) => state.openModProjectTab);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
@@ -57,6 +60,7 @@ export function ActivityBar() {
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const openMixFile = useMixStore((state) => state.openMixFile);
+  const modProject = useModProjectStore((state) => state.project);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
 
@@ -328,6 +332,39 @@ export function ActivityBar() {
                 <Columns2 className="h-4 w-4" />
               </TooltipTrigger>
               <TooltipContent side="right">Dual Explorer (XCC)</TooltipContent>
+            </Tooltip>
+
+            {/* mod project - action */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Projeto de Mod"
+                    onClick={openModProjectTab}
+                    className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                      activeTabId === "mod-project"
+                        ? "bg-amber-500/15 text-amber-400"
+                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-amber-300"
+                    }`}
+                  />
+                }
+              >
+                {activeTabId === "mod-project" && (
+                  <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
+                )}
+                <Package className="h-4 w-4" />
+                {modProject && (
+                  <span
+                    className={`absolute right-1.5 bottom-1.5 h-1.5 w-1.5 rounded-full ${
+                      modProject.syncStatus.active ? "bg-emerald-400" : "bg-amber-400"
+                    }`}
+                  />
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {modProject ? `Projeto de Mod: ${modProject.manifest.name}` : "Projeto de Mod"}
+              </TooltipContent>
             </Tooltip>
 
             <div className="my-1 h-px w-6 bg-zinc-800" />

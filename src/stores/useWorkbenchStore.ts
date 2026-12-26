@@ -16,6 +16,7 @@ import { useDiagnosticsStore } from "./useDiagnosticsStore";
 
 const WELCOME_TAB_ID = "welcome";
 const DUAL_EXPLORER_TAB_ID = "dual-explorer";
+const MOD_PROJECT_TAB_ID = "mod-project";
 const MAX_LOG_ENTRIES = 200;
 
 interface WorkbenchState {
@@ -38,6 +39,7 @@ interface WorkbenchState {
   modifiedShpNames: string[];
   logs: WorkbenchLogEntry[];
   openDualExplorerTab: () => void;
+  openModProjectTab: () => void;
   openShpTab: (
     shpInfo: ShpInfoDto,
     source?: { mixId?: number; entryId?: number },
@@ -130,6 +132,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => ({
       tabs: [...state.tabs, dualExplorerTab],
       activeTabId: DUAL_EXPLORER_TAB_ID,
+    }));
+  },
+
+  openModProjectTab: () => {
+    const existingTab = get().tabs.find((tab) => tab.id === MOD_PROJECT_TAB_ID);
+    if (existingTab) {
+      set({ activeTabId: MOD_PROJECT_TAB_ID });
+      return;
+    }
+
+    const modProjectTab: TabItem = {
+      id: MOD_PROJECT_TAB_ID,
+      title: "Projeto de Mod",
+      kind: "mod-project",
+      dirty: false,
+    };
+
+    set((state) => ({
+      tabs: [...state.tabs, modProjectTab],
+      activeTabId: MOD_PROJECT_TAB_ID,
     }));
   },
 

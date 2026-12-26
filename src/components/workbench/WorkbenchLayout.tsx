@@ -7,10 +7,12 @@ import {
 import { IniEditor } from "../../features/ini-editor/IniEditor";
 import { DualExplorerView } from "../../features/mix-explorer/components/DualExplorerView";
 import { MixExplorer } from "../../features/mix-explorer/MixExplorer";
+import { ModProjectView } from "../../features/mod-project/ModProjectView";
 import { ShpStudio } from "../../features/shp-studio/ShpStudio";
 import { TmpViewer } from "../../features/tmp-viewer/TmpViewer";
 import { VxlStudio } from "../../features/vxl-studio/VxlStudio";
 import { useGameStore } from "../../stores/useGameStore";
+import { useModProjectStore } from "../../stores/useModProjectStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import { ActivityBar } from "./ActivityBar";
@@ -40,9 +42,11 @@ export function WorkbenchLayout() {
   const loadDefaultPalettes = usePaletteStore((state) => state.loadDefaultPalettes);
   const detectInstalls = useGameStore((state) => state.detectInstalls);
   const setGameDirectory = useGameStore((state) => state.setGameDirectory);
+  const refreshModProjectStatus = useModProjectStore((state) => state.refreshStatus);
+  const attachModProjectListeners = useModProjectStore((state) => state.attachEventListeners);
   const isResizingRef = useRef(false);
 
-  /** Loads default palettes and silently detects local Tiberian Sun installations on startup. */
+  /** Loads default palettes, detects local TS installs, and hydrates any open mod project on startup. */
   useEffect(() => {
     const initializeWorkbench = async () => {
       await loadDefaultPalettes();
@@ -50,10 +54,27 @@ export function WorkbenchLayout() {
       if (!useGameStore.getState().gameDir && installs.length === 1) {
         await setGameDirectory(installs[0].path);
       }
+      await refreshModProjectStatus();
     };
 
     void initializeWorkbench();
-  }, [loadDefaultPalettes, detectInstalls, setGameDirectory]);
+  }, [loadDefaultPalettes, detectInstalls, setGameDirectory, refreshModProjectStatus]);
+
+  /** Subscribes to backend mod-project watcher and auto-build Tauri events. */
+  useEffect(() => {
+    let cleanup: (() => void) | null = null;
+    let disposed = false;
+
+    void attachModProjectListeners().then((unlisten) => {
+      if (disposed) unlisten();
+      else cleanup = unlisten;
+    });
+
+    return () => {
+      disposed = true;
+      if (cleanup) cleanup();
+    };
+  }, [attachModProjectListeners]);
 
   /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`). */
   useEffect(() => {
@@ -115,6 +136,7 @@ export function WorkbenchLayout() {
   /** Renders the currently active studio, Dual Explorer, or Welcome viewport. */
   const renderActiveViewport = () => {
     if (activeTab && activeTab.kind === "dual-explorer") return <DualExplorerView />;
+    if (activeTab && activeTab.kind === "mod-project") return <ModProjectView />;
     if (activeTab && activeTab.kind === "shp" && activeTab.shpId !== undefined)
       return <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />;
     if (activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined)

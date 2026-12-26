@@ -138,7 +138,7 @@ export interface RemapPreset {
 export interface TabItem {
   id: string;
   title: string;
-  kind: "welcome" | "shp" | "ini" | "vxl" | "tmp" | "dual-explorer";
+  kind: "welcome" | "shp" | "ini" | "vxl" | "tmp" | "dual-explorer" | "mod-project";
   shpId?: number;
   iniId?: number;
   vxlId?: number;
@@ -281,4 +281,123 @@ export interface WorkbenchLogEntry {
   level: WorkbenchLogLevel;
   source: string;
   message: string;
+}
+
+/** Strategy used when applying project INI files against base game definitions. */
+export type ModIniMode = "merge" | "override";
+
+/** Compression codec used when compiling PNG sprite sheets to `.shp` during mod builds. */
+export type ModSpriteCompression = "rle" | "scanline" | "raw";
+
+/** Dithering algorithm used when quantizing compiled sprites to a 256-color palette. */
+export type ModSpriteDither = "none" | "floyd";
+
+/** Single `[[sprites]]` compilation rule declared in `tibsun.mod.toml`. */
+export interface SpriteCompileRuleDto {
+  source: string;
+  output: string;
+  palette: string | null;
+  compression: ModSpriteCompression;
+  dither: ModSpriteDither;
+  columns: number;
+  rows: number;
+}
+
+/** Full editable representation of a `tibsun.mod.toml` project manifest. */
+export interface ModManifestDto {
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  gameDir: string | null;
+  assetsDir: string;
+  iniDir: string;
+  buildDir: string;
+  backupDir: string;
+  targetMix: string | null;
+  iniMode: ModIniMode;
+  deployLooseIni: boolean;
+  includeLmd: boolean;
+  checksum: boolean;
+  defaultPalette: string;
+  validateBeforePack: boolean;
+  sprites: SpriteCompileRuleDto[];
+}
+
+/** Per-file INI merge statistics produced during a mod project build. */
+export interface ModIniMergeSummaryDto {
+  fileName: string;
+  mode: ModIniMode;
+  sectionsAdded: number;
+  sectionsUpdated: number;
+  keysSet: number;
+  keysRemoved: number;
+  listItemsAppended: number;
+}
+
+/** Complete report returned by `mod_project_build` and auto-build events. */
+export interface ModBuildReportDto {
+  success: boolean;
+  durationMs: number;
+  compiledSprites: string[];
+  skippedSprites: string[];
+  packedFiles: string[];
+  looseFiles: string[];
+  iniMerges: ModIniMergeSummaryDto[];
+  diagnostics: IniDiagnosticDto[];
+  outputMixPath: string | null;
+  stageDir: string;
+  builtAt: string;
+}
+
+/** Single deploy or rollback record stored in the mod sync history. */
+export interface ModSyncHistoryEntryDto {
+  timestamp: string;
+  action: "sync" | "deactivate";
+  gameDir: string;
+  filesCount: number;
+  message: string;
+}
+
+/** Active synchronization and backup protection state for a mod project. */
+export interface ModSyncStatusDto {
+  active: boolean;
+  gameDir: string | null;
+  lastSyncedAt: string | null;
+  deployedFiles: string[];
+  backedUpFiles: string[];
+  history: ModSyncHistoryEntryDto[];
+}
+
+/** Full runtime snapshot of the currently open mod project returned by backend commands. */
+export interface ModProjectStatusDto {
+  projectDir: string;
+  manifestPath: string;
+  manifest: ModManifestDto;
+  syncStatus: ModSyncStatusDto;
+  lastBuild: ModBuildReportDto | null;
+  watchEnabled: boolean;
+  hotSyncEnabled: boolean;
+}
+
+/** Project file descriptor returned by `mod_project_list_files`. */
+export interface ModProjectFileDto {
+  relativePath: string;
+  fullPath: string;
+  name: string;
+  category: "ini" | "asset";
+  kind: MixEntryKind;
+  size: number;
+}
+
+/** Payload emitted by the backend `"mod-project:fs-changed"` Tauri event. */
+export interface ModProjectFsChangedPayload {
+  paths: string[];
+}
+
+/** Payload emitted by the backend `"mod-project:auto-build"` Tauri event. */
+export interface ModProjectAutoBuildPayload {
+  buildReport: ModBuildReportDto | null;
+  syncStatus: ModSyncStatusDto | null;
+  error: string | null;
 }

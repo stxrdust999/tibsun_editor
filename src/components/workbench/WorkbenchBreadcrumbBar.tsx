@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/breadcrumb";
 import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
+import { useModProjectStore } from "../../stores/useModProjectStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 
 /** Checks whether a file path resides inside the configured Tiberian Sun game directory. */
@@ -33,12 +34,14 @@ export function WorkbenchBreadcrumbBar() {
   const navigateToStackIndex = useMixStore((state) => state.navigateToStackIndex);
 
   const gameDir = useGameStore((state) => state.gameDir);
+  const modProject = useModProjectStore((state) => state.project);
 
   const tabs = useWorkbenchStore((state) => state.tabs);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
-  const hasActiveMix = navigationStack.length > 0;
+  const isModProjectTab = activeTab?.kind === "mod-project";
+  const hasActiveMix = navigationStack.length > 0 && !isModProjectTab;
   const isNestedMix = navigationStack.length > 1;
   const parentSegment = isNestedMix ? navigationStack[navigationStack.length - 2] : null;
   const rootArchive = hasActiveMix ? archives[navigationStack[0].mixId] : undefined;
@@ -106,9 +109,23 @@ export function WorkbenchBreadcrumbBar() {
                 <span className="text-zinc-500">Workbench</span>
               </BreadcrumbItem>
               <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{activeTab?.title ?? "Início"}</BreadcrumbPage>
-              </BreadcrumbItem>
+              {isModProjectTab && modProject ? (
+                <>
+                  <BreadcrumbItem>
+                    <span className="text-zinc-500">Projeto de Mod</span>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage className="text-amber-300">
+                      {modProject.manifest.name}
+                    </BreadcrumbPage>
+                  </BreadcrumbItem>
+                </>
+              ) : (
+                <BreadcrumbItem>
+                  <BreadcrumbPage>{activeTab?.title ?? "Início"}</BreadcrumbPage>
+                </BreadcrumbItem>
+              )}
             </>
           )}
         </BreadcrumbList>

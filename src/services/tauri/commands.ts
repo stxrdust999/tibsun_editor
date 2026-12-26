@@ -9,6 +9,12 @@ import type {
   IniInfoDto,
   IniSectionDto,
   MixInfoDto,
+  ModBuildReportDto,
+  ModIniMode,
+  ModManifestDto,
+  ModProjectFileDto,
+  ModProjectStatusDto,
+  ModSyncStatusDto,
   PalBatchExportResultDto,
   PaletteDto,
   PaletteSummaryDto,
@@ -649,4 +655,76 @@ export async function tmpRender(
     showZ,
   });
   return decodeThumbnailBuffer(payload);
+}
+
+/* ---------------------------- MOD PROJECT IPC ---------------------------- */
+
+/** Creates a new mod project scaffold with `tibsun.mod.toml` and opens it in backend state. */
+export async function modProjectInit(
+  projectDir: string,
+  name: string,
+  gameDir: string | null,
+  targetMix: string | null,
+  iniMode: ModIniMode,
+): Promise<ModProjectStatusDto> {
+  return invoke<ModProjectStatusDto>("mod_project_init", {
+    projectDir,
+    name,
+    gameDir,
+    targetMix,
+    iniMode,
+  });
+}
+
+/** Opens an existing mod project directory containing `tibsun.mod.toml`. */
+export async function modProjectOpen(projectDir: string): Promise<ModProjectStatusDto> {
+  return invoke<ModProjectStatusDto>("mod_project_open", { projectDir });
+}
+
+/** Closes the active mod project and stops any running file watcher. */
+export async function modProjectClose(): Promise<void> {
+  await invoke<void>("mod_project_close", {});
+}
+
+/** Fetches the current open mod project status, or `null` when no project is loaded. */
+export async function modProjectGetStatus(): Promise<ModProjectStatusDto | null> {
+  if (isWebFallbackActive()) return null;
+  return invoke<ModProjectStatusDto | null>("mod_project_get_status", {});
+}
+
+/** Persists an updated `tibsun.mod.toml` manifest and returns the refreshed project status. */
+export async function modProjectSaveManifest(
+  manifest: ModManifestDto,
+): Promise<ModProjectStatusDto> {
+  return invoke<ModProjectStatusDto>("mod_project_save_manifest", { manifest });
+}
+
+/** Executes an incremental or forced mod project build and returns the build report. */
+export async function modProjectBuild(forceRebuild: boolean): Promise<ModBuildReportDto> {
+  return invoke<ModBuildReportDto>("mod_project_build", { forceRebuild });
+}
+
+/** Synchronizes built mod artifacts into the target Tiberian Sun game directory with backup protection. */
+export async function modProjectSync(
+  gameDirOverride: string | null,
+): Promise<ModSyncStatusDto> {
+  return invoke<ModSyncStatusDto>("mod_project_sync", { gameDirOverride });
+}
+
+/** Rolls back deployed mod artifacts and restores any backed-up game files. */
+export async function modProjectDeactivate(): Promise<ModSyncStatusDto> {
+  return invoke<ModSyncStatusDto>("mod_project_deactivate", {});
+}
+
+/** Enables or disables the project file watcher and automatic hot-sync pipeline. */
+export async function modProjectSetWatch(
+  enabled: boolean,
+  hotSync: boolean,
+): Promise<ModProjectStatusDto> {
+  return invoke<ModProjectStatusDto>("mod_project_set_watch", { enabled, hotSync });
+}
+
+/** Lists all INI and asset files belonging to the currently open mod project. */
+export async function modProjectListFiles(): Promise<ModProjectFileDto[]> {
+  return invoke<ModProjectFileDto[]>("mod_project_list_files", {});
 }
