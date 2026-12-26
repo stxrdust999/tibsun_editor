@@ -9,6 +9,7 @@ use tauri::State;
 use ts_formats::ini::IniDocument;
 use ts_mod_engine::validator::{DiagnosticSeverity, validate_ini_against_vfs};
 
+use crate::commands::mix::{MixInfoDto, replace_entry_bytes_in_loaded_mix};
 use crate::commands::{file_name_from_path, lock_state};
 use crate::state::{AppState, LoadedIni};
 
@@ -230,6 +231,30 @@ pub fn ini_save(
     doc.path = Some(target);
     doc.dirty = false;
     Ok(())
+}
+
+/// Salva o conteúdo atual de um documento INI diretamente em uma entrada de um arquivo MIX aberto (com suporte a MIX aninhado).
+#[tauri::command]
+pub fn ini_save_to_mix(
+    ini_id: u64,
+    mix_id: u64,
+    entry_id: u32,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    let bytes = {
+        let doc = app_state
+            .ini_documents
+            .get(&ini_id)
+            .ok_or_else(|| format!("documento INI {ini_id} não encontrado na sessão"))?;
+        doc.content.as_bytes().to_vec()
+    };
+
+    let dto = replace_entry_bytes_in_loaded_mix(&mut app_state, mix_id, entry_id, bytes)?;
+    if let Some(doc) = app_state.ini_documents.get_mut(&ini_id) {
+        doc.dirty = false;
+    }
+    Ok(dto)
 }
 
 /// Fecha e libera da memória um documento INI previamente aberto.

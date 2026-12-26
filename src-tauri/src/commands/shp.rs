@@ -13,6 +13,7 @@ use ts_formats::shp::{
     ShpCompression, ShpFile, ShpFrame, generate_isometric_shadow, shadow_frame_index,
 };
 
+use crate::commands::mix::{MixInfoDto, replace_entry_bytes_in_loaded_mix};
 use crate::commands::{file_name_from_path, lock_state};
 use crate::state::{AppState, LoadedShp};
 
@@ -584,6 +585,34 @@ pub fn shp_save(
     doc.path = Some(target);
     doc.dirty = false;
     Ok(())
+}
+
+/// Salva o documento SHP diretamente em uma entrada de um arquivo MIX aberto (com suporte a MIX aninhado).
+#[tauri::command]
+pub fn shp_save_to_mix(
+    shp_id: u64,
+    mix_id: u64,
+    entry_id: u32,
+    compression: String,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mode = parse_compression(&compression)?;
+    let mut app_state = lock_state(&state)?;
+    let bytes = {
+        let doc = app_state
+            .shp_documents
+            .get(&shp_id)
+            .ok_or_else(|| format!("documento SHP {shp_id} não encontrado na sessão"))?;
+        doc.shp
+            .to_bytes(mode)
+            .map_err(|error| format!("falha ao serializar SHP '{}': {error}", doc.name))?
+    };
+
+    let dto = replace_entry_bytes_in_loaded_mix(&mut app_state, mix_id, entry_id, bytes)?;
+    if let Some(doc) = app_state.shp_documents.get_mut(&shp_id) {
+        doc.dirty = false;
+    }
+    Ok(dto)
 }
 
 /// Importa uma sequência de arquivos PNG quantizando-os na paleta ativa para criar um novo SHP em memória.

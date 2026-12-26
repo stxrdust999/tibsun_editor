@@ -15,6 +15,7 @@ use ts_formats::vxl::{
 };
 
 use crate::commands::game::read_asset_from_vfs_or_open_mixes;
+use crate::commands::mix::{MixInfoDto, replace_entry_bytes_in_loaded_mix};
 use crate::commands::{file_name_from_path, lock_state};
 use crate::state::{AppState, LoadedVxl};
 
@@ -460,6 +461,32 @@ pub fn vxl_save(
     doc.path = Some(target);
     doc.dirty = false;
     Ok(())
+}
+
+/// Salva o documento VXL diretamente em uma entrada de um arquivo MIX aberto (com suporte a MIX aninhado).
+#[tauri::command]
+pub fn vxl_save_to_mix(
+    vxl_id: u64,
+    mix_id: u64,
+    entry_id: u32,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<MixInfoDto, String> {
+    let mut app_state = lock_state(&state)?;
+    let bytes = {
+        let doc = app_state
+            .vxl_documents
+            .get(&vxl_id)
+            .ok_or_else(|| format!("documento VXL {vxl_id} não encontrado na sessão"))?;
+        doc.vxl
+            .to_bytes()
+            .map_err(|error| format!("falha ao serializar VXL '{}': {error}", doc.name))?
+    };
+
+    let dto = replace_entry_bytes_in_loaded_mix(&mut app_state, mix_id, entry_id, bytes)?;
+    if let Some(doc) = app_state.vxl_documents.get_mut(&vxl_id) {
+        doc.dirty = false;
+    }
+    Ok(dto)
 }
 
 /// Importa um modelo externo MagicaVoxel (`.vox`) ou Wavefront (`.obj`) convertendo-o para VXL.

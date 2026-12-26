@@ -81,6 +81,8 @@ pub struct LoadedMix {
     pub id: u64,
     pub name: String,
     pub path: Option<PathBuf>,
+    /// Origem `(parent_mix_id, parent_entry_id)` quando aberto como MIX aninhado em memória.
+    pub parent_source: Option<(u64, u32)>,
     pub archive: MixSource,
 }
 
