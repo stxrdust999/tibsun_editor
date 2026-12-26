@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
+import { useTranslation } from '../../../i18n';
 import {
   drawBackdropOnCanvas,
   drawLineOnBuffer,
@@ -65,6 +66,7 @@ export function PixelCanvas({
   onLivePixelsChange,
   onCommitStroke,
 }: PixelCanvasProps) {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -456,8 +458,10 @@ export function PixelCanvas({
             X:{hoverPixel.x} Y:{hoverPixel.y}
           </span>
         )}
-        {hoveredIndex !== null && <span>Índice: #{hoveredIndex}</span>}
-        <span className="text-zinc-500">Espaço+Arrastar: Pan | Scroll: Zoom</span>
+        {hoveredIndex !== null && (
+          <span>{t('shpStudio.canvas.indexLabel', { index: hoveredIndex })}</span>
+        )}
+        <span className="text-zinc-500">{t('shpStudio.canvas.panZoomHint')}</span>
       </div>
     </div>
   );

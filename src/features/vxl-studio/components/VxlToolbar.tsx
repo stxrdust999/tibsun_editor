@@ -15,6 +15,8 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from '../../../i18n';
+import type { TranslationKey } from '../../../i18n';
 import type { VoxelTool } from '../utils/tsNormals';
 
 /** Props for the top Voxel Studio 3D toolbar. */
@@ -44,16 +46,16 @@ export interface VxlToolbarProps {
 
 interface VoxelToolDefinition {
   id: VoxelTool;
-  label: string;
+  labelKey: TranslationKey;
   shortcut: string;
   icon: ReactNode;
 }
 
 const VOXEL_TOOL_BUTTONS: readonly VoxelToolDefinition[] = [
-  { id: 'add', label: 'Empilhar', shortcut: 'A', icon: <Box className="h-3.5 w-3.5" /> },
-  { id: 'remove', label: 'Remover', shortcut: 'X', icon: <Trash2 className="h-3.5 w-3.5" /> },
-  { id: 'paint', label: 'Pintar', shortcut: 'P', icon: <Paintbrush className="h-3.5 w-3.5" /> },
-  { id: 'eyedropper', label: 'Conta-gotas', shortcut: 'I', icon: <Pipette className="h-3.5 w-3.5" /> },
+  { id: 'add', labelKey: 'vxlStudio.toolbar.tools.add', shortcut: 'A', icon: <Box className="h-3.5 w-3.5" /> },
+  { id: 'remove', labelKey: 'vxlStudio.toolbar.tools.remove', shortcut: 'X', icon: <Trash2 className="h-3.5 w-3.5" /> },
+  { id: 'paint', labelKey: 'vxlStudio.toolbar.tools.paint', shortcut: 'P', icon: <Paintbrush className="h-3.5 w-3.5" /> },
+  { id: 'eyedropper', labelKey: 'vxlStudio.toolbar.tools.eyedropper', shortcut: 'I', icon: <Pipette className="h-3.5 w-3.5" /> },
 ];
 
 /**
@@ -84,6 +86,8 @@ export function VxlToolbar({
   onSave,
   onSaveAs,
 }: VxlToolbarProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/95 px-2.5 py-1.5 text-xs text-zinc-200 select-none">
       {/* voxel editing tools and toggles - section */}
@@ -91,11 +95,12 @@ export function VxlToolbar({
         <div className="flex items-center rounded border border-zinc-800 bg-zinc-950 p-0.5">
           {VOXEL_TOOL_BUTTONS.map((toolDefinition) => {
             const isActive = activeTool === toolDefinition.id;
+            const toolLabel = t(toolDefinition.labelKey);
             return (
               <button
                 key={toolDefinition.id}
                 type="button"
-                title={`${toolDefinition.label} (${toolDefinition.shortcut})`}
+                title={`${toolLabel} (${toolDefinition.shortcut})`}
                 onClick={() => onSelectTool(toolDefinition.id)}
                 className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
                   isActive
@@ -104,7 +109,7 @@ export function VxlToolbar({
                 }`}
               >
                 {toolDefinition.icon}
-                <span className="hidden lg:inline">{toolDefinition.label}</span>
+                <span className="hidden lg:inline">{toolLabel}</span>
                 <span className="hidden font-mono text-[10px] opacity-60 xl:inline">
                   ({toolDefinition.shortcut})
                 </span>
@@ -118,7 +123,7 @@ export function VxlToolbar({
         {/* undo and redo - section */}
         <button
           type="button"
-          title="Desfazer (Ctrl+Z)"
+          title={t('vxlStudio.toolbar.undoTitle')}
           disabled={!canUndo || isBusy}
           onClick={onUndo}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-35 disabled:hover:bg-transparent"
@@ -127,7 +132,7 @@ export function VxlToolbar({
         </button>
         <button
           type="button"
-          title="Refazer (Ctrl+Y)"
+          title={t('vxlStudio.toolbar.redoTitle')}
           disabled={!canRedo || isBusy}
           onClick={onRedo}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-35 disabled:hover:bg-transparent"
@@ -140,7 +145,7 @@ export function VxlToolbar({
         {/* grid, symmetry and normals toggles - section */}
         <button
           type="button"
-          title="Alternar Fundação Grid 3D (chão z=0)"
+          title={t('vxlStudio.toolbar.gridTitle')}
           onClick={onToggleGrid}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             showGrid
@@ -149,12 +154,12 @@ export function VxlToolbar({
           }`}
         >
           <Grid3X3 className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Fundação Grid</span>
+          <span className="hidden xl:inline">{t('vxlStudio.toolbar.gridLabel')}</span>
         </button>
 
         <button
           type="button"
-          title="Espelhar edições automaticamente no eixo X"
+          title={t('vxlStudio.toolbar.symmetryXTitle')}
           onClick={onToggleSymmetryX}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             symmetryX
@@ -163,12 +168,12 @@ export function VxlToolbar({
           }`}
         >
           <FlipHorizontal2 className="h-3.5 w-3.5" />
-          <span>Simetria X</span>
+          <span>{t('vxlStudio.toolbar.symmetryX')}</span>
         </button>
 
         <button
           type="button"
-          title="Espelhar edições automaticamente no eixo Y"
+          title={t('vxlStudio.toolbar.symmetryYTitle')}
           onClick={onToggleSymmetryY}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             symmetryY
@@ -177,12 +182,12 @@ export function VxlToolbar({
           }`}
         >
           <FlipVertical2 className="h-3.5 w-3.5" />
-          <span>Simetria Y</span>
+          <span>{t('vxlStudio.toolbar.symmetryY')}</span>
         </button>
 
         <button
           type="button"
-          title="Recalcular automaticamente as 36 normais TS a cada edição"
+          title={t('vxlStudio.toolbar.autoNormalsTitle')}
           onClick={onToggleAutoNormals}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             autoNormals
@@ -191,7 +196,7 @@ export function VxlToolbar({
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Auto-Normais TS</span>
+          <span className="hidden xl:inline">{t('vxlStudio.toolbar.autoNormals')}</span>
         </button>
       </div>
 
@@ -200,56 +205,56 @@ export function VxlToolbar({
         <button
           type="button"
           disabled={isBusy}
-          title="Recalcular normais TS da seção ativa via vizinhança 3×3×3"
+          title={t('vxlStudio.toolbar.recalculateNormalsTitle')}
           onClick={onRecalculateNormals}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-45"
         >
           <RefreshCw className="h-3.5 w-3.5 text-violet-400" />
-          <span className="hidden xl:inline">Recalcular Normais</span>
+          <span className="hidden xl:inline">{t('vxlStudio.toolbar.recalculateNormals')}</span>
         </button>
 
         <button
           type="button"
           disabled={isBusy}
-          title="Importar modelo MagicaVoxel (.vox) ou Wavefront (.obj)"
+          title={t('vxlStudio.toolbar.importExternalTitle')}
           onClick={onImportExternal}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-45"
         >
           <FolderInput className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden lg:inline">Importar .vox/.obj</span>
+          <span className="hidden lg:inline">{t('vxlStudio.toolbar.importExternal')}</span>
         </button>
 
         <button
           type="button"
           disabled={isBusy}
-          title="Carregar animação esquelética .hva para este VXL"
+          title={t('vxlStudio.toolbar.loadHvaTitle')}
           onClick={onLoadHva}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-45"
         >
           <Film className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="hidden lg:inline">Carregar .hva</span>
+          <span className="hidden lg:inline">{t('vxlStudio.toolbar.loadHva')}</span>
         </button>
 
         <button
           type="button"
-          title="Salvar Modelo VXL (Ctrl+S)"
+          title={t('vxlStudio.toolbar.saveVxlTitle')}
           disabled={isSaving || isBusy}
           onClick={onSave}
           className="flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 font-medium text-zinc-950 hover:bg-amber-500 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
-          <span>{isSaving ? 'Salvando...' : 'Salvar .vxl'}</span>
+          <span>{isSaving ? t('common.saving') : t('vxlStudio.toolbar.saveVxl')}</span>
         </button>
 
         <button
           type="button"
-          title="Salvar Modelo VXL como novo arquivo em disco (Ctrl+Shift+S)"
+          title={t('vxlStudio.toolbar.saveVxlAsTitle')}
           disabled={isSaving || isBusy}
           onClick={onSaveAs}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5 text-amber-400" />
-          <span className="hidden lg:inline">Salvar Como...</span>
+          <span className="hidden lg:inline">{t('common.saveAs')}</span>
         </button>
       </div>
     </div>

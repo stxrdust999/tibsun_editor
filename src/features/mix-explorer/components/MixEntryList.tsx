@@ -23,6 +23,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { Kbd } from "@/components/ui/kbd";
+import { type TranslationKey, useTranslation } from "../../../i18n";
 import type { MixEntryDto } from "../../../types/ipc";
 import {
   formatByteSize,
@@ -58,17 +59,17 @@ interface MixEntryListProps {
   onRenameEntry?: (entry: MixEntryDto) => void;
 }
 
-/** Returns the primary context-menu label for a MIX entry, or `null` when it has no viewer. */
-function getPrimaryActionLabel(entry: MixEntryDto): string | null {
-  if (entry.kind === "mix") return "Entrar no MIX";
-  if (entry.kind === "pal") return "Ativar Paleta";
+/** Returns the primary context-menu translation key for a MIX entry, or `null` when it has no viewer. */
+function getPrimaryActionKey(entry: MixEntryDto): TranslationKey | null {
+  if (entry.kind === "mix") return "mixExplorer.entryList.enterMix";
+  if (entry.kind === "pal") return "mixExplorer.entryList.activatePalette";
   if (
     entry.kind === "shp" ||
     entry.kind === "ini" ||
     entry.kind === "vxl" ||
     entry.kind === "tmp"
   )
-    return "Abrir no Estúdio";
+    return "mixExplorer.entryList.openInStudio";
   return null;
 }
 
@@ -98,6 +99,7 @@ export function MixEntryList({
   onDuplicateEntries,
   onRenameEntry,
 }: MixEntryListProps) {
+  const { t } = useTranslation();
   const selectedEntries = useMemo(
     () => entries.filter((entry) => selectedEntryIds.has(entry.id)),
     [entries, selectedEntryIds],
@@ -177,20 +179,20 @@ export function MixEntryList({
           type="button"
           onClick={onNavigateUp}
           onDoubleClick={onNavigateUp}
-          title={`Voltar para ${parentArchiveName}`}
+          title={t("mixExplorer.entryList.backToParent", { name: parentArchiveName })}
           className="flex w-full cursor-pointer items-center gap-2 bg-zinc-900/70 px-2.5 py-1.5 text-left text-xs text-sky-300 transition-colors hover:bg-zinc-800/80 hover:text-amber-300"
         >
           <CornerLeftUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
           <span className="font-mono font-semibold text-zinc-200">..</span>
           <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">
-            Voltar para {parentArchiveName}
+            {t("mixExplorer.entryList.backToParent", { name: parentArchiveName })}
           </span>
         </button>
       )}
 
       {entries.length === 0 ? (
         <div className="flex items-center justify-center p-6 text-center text-xs text-zinc-500">
-          Nenhuma entrada encontrada para os filtros atuais.
+          {t("mixExplorer.entryList.emptyFiltered")}
         </div>
       ) : (
         entries.map((entry) => {
@@ -200,7 +202,8 @@ export function MixEntryList({
           const displayName = getEntryDisplayName(entry);
           const hexId = formatEntryHexId(entry.idHex);
           const isUnresolved = entry.name === null;
-          const primaryActionLabel = getPrimaryActionLabel(entry);
+          const primaryActionKey = getPrimaryActionKey(entry);
+          const primaryActionLabel = primaryActionKey ? t(primaryActionKey) : null;
 
           return (
             <ContextMenu key={entry.id}>
@@ -216,8 +219,12 @@ export function MixEntryList({
                   onContextMenu={() => onContextMenuEntry?.(entry)}
                   title={
                     isNestedMix
-                      ? `${displayName} — MIX aninhado (duplo clique para entrar)`
-                      : `${displayName} (ID: ${hexId} · ${formatByteSize(entry.size)})`
+                      ? t("mixExplorer.entryList.nestedMixTooltip", { name: displayName })
+                      : t("mixExplorer.entryList.entryTooltip", {
+                          name: displayName,
+                          hexId,
+                          size: formatByteSize(entry.size),
+                        })
                   }
                   className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs select-none transition-colors ${
                     isSelected
@@ -259,7 +266,9 @@ export function MixEntryList({
                       <ContextMenuItem onClick={() => onExtractEntries(selectedEntries)}>
                         <FolderDown className="h-3.5 w-3.5 text-amber-400" />
                         <span>
-                          Extrair {selectedEntries.length} selecionado(s) para pasta...
+                          {t("mixExplorer.entryList.extractSelectedToFolder", {
+                            count: selectedEntries.length,
+                          })}
                         </span>
                       </ContextMenuItem>
                     )}
@@ -269,21 +278,21 @@ export function MixEntryList({
                     {onCopyEntries && (
                       <ContextMenuItem onClick={() => onCopyEntries(selectedEntries)}>
                         <Copy className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Copiar</span>
+                        <span>{t("common.copy")}</span>
                         <Kbd className="ml-auto">Ctrl+C</Kbd>
                       </ContextMenuItem>
                     )}
                     {onPaste && (
                       <ContextMenuItem disabled={!canPaste} onClick={onPaste}>
                         <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Colar</span>
+                        <span>{t("common.paste")}</span>
                         <Kbd className="ml-auto">Ctrl+V</Kbd>
                       </ContextMenuItem>
                     )}
                     {onDuplicateEntries && canDeleteEntries && (
                       <ContextMenuItem onClick={() => onDuplicateEntries(selectedEntries)}>
                         <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Fazer cópia</span>
+                        <span>{t("mixExplorer.entryList.makeCopy")}</span>
                         <Kbd className="ml-auto">Ctrl+D</Kbd>
                       </ContextMenuItem>
                     )}
@@ -293,7 +302,11 @@ export function MixEntryList({
                         onClick={() => onDeleteEntries(selectedEntries)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Excluir {selectedEntries.length} selecionado(s) do .mix</span>
+                        <span>
+                          {t("mixExplorer.entryList.deleteSelectedFromMix", {
+                            count: selectedEntries.length,
+                          })}
+                        </span>
                         <Kbd className="ml-auto">Del</Kbd>
                       </ContextMenuItem>
                     )}
@@ -306,7 +319,7 @@ export function MixEntryList({
                       }
                     >
                       <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Copiar nomes</span>
+                      <span>{t("mixExplorer.entryList.copyNames")}</span>
                     </ContextMenuItem>
                   </>
                 ) : (
@@ -325,7 +338,7 @@ export function MixEntryList({
                     )}
                     <ContextMenuItem onClick={() => onExtractEntry(entry)}>
                       <Download className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Extrair / Salvar como...</span>
+                      <span>{t("mixExplorer.entryList.extractSaveAs")}</span>
                     </ContextMenuItem>
                     {(onCopyEntries ||
                       onPaste ||
@@ -334,28 +347,28 @@ export function MixEntryList({
                     {onCopyEntries && (
                       <ContextMenuItem onClick={() => onCopyEntries([entry])}>
                         <Copy className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Copiar</span>
+                        <span>{t("common.copy")}</span>
                         <Kbd className="ml-auto">Ctrl+C</Kbd>
                       </ContextMenuItem>
                     )}
                     {onPaste && (
                       <ContextMenuItem disabled={!canPaste} onClick={onPaste}>
                         <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Colar</span>
+                        <span>{t("common.paste")}</span>
                         <Kbd className="ml-auto">Ctrl+V</Kbd>
                       </ContextMenuItem>
                     )}
                     {onDuplicateEntries && canDeleteEntries && (
                       <ContextMenuItem onClick={() => onDuplicateEntries([entry])}>
                         <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Fazer cópia</span>
+                        <span>{t("mixExplorer.entryList.makeCopy")}</span>
                         <Kbd className="ml-auto">Ctrl+D</Kbd>
                       </ContextMenuItem>
                     )}
                     {onRenameEntry && canDeleteEntries && (
                       <ContextMenuItem onClick={() => onRenameEntry(entry)}>
                         <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Renomear...</span>
+                        <span>{t("mixExplorer.entryList.renameEllipsis")}</span>
                         <Kbd className="ml-auto">F2</Kbd>
                       </ContextMenuItem>
                     )}
@@ -365,7 +378,7 @@ export function MixEntryList({
                         onClick={() => onDeleteEntries([entry])}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Excluir do .mix</span>
+                        <span>{t("mixExplorer.entryList.deleteFromMix")}</span>
                         <Kbd className="ml-auto">Del</Kbd>
                       </ContextMenuItem>
                     )}
@@ -374,11 +387,11 @@ export function MixEntryList({
                       onClick={() => void navigator.clipboard.writeText(displayName)}
                     >
                       <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Copiar nome</span>
+                      <span>{t("mixExplorer.entryList.copyName")}</span>
                     </ContextMenuItem>
                     <ContextMenuItem onClick={() => void navigator.clipboard.writeText(hexId)}>
                       <Hash className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Copiar ID Hex</span>
+                      <span>{t("mixExplorer.entryList.copyHexId")}</span>
                     </ContextMenuItem>
                   </>
                 )}
@@ -397,7 +410,7 @@ export function MixEntryList({
       className="flex-1 overflow-y-auto focus:outline-none"
       role="listbox"
       aria-multiselectable="true"
-      aria-label="Entradas do arquivo MIX"
+      aria-label={t("mixExplorer.entryList.listAria")}
     >
       {onPaste ? (
         <ContextMenu>
@@ -407,7 +420,7 @@ export function MixEntryList({
           <ContextMenuContent>
             <ContextMenuItem disabled={!canPaste} onClick={onPaste}>
               <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-              <span>Colar</span>
+              <span>{t("common.paste")}</span>
               <Kbd className="ml-auto">Ctrl+V</Kbd>
             </ContextMenuItem>
           </ContextMenuContent>

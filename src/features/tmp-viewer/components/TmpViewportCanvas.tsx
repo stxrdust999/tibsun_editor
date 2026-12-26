@@ -1,6 +1,7 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
+import { useTranslation } from "../../../i18n";
 import type { TmpInfoDto, TmpRenderResult } from "../../../types/ipc";
 import { hitTestTmpTile, projectTmpTiles } from "../utils/tmpGeometry";
 import type { TmpPoint2D, TmpProjectedTile } from "../utils/tmpGeometry";
@@ -83,6 +84,7 @@ export function TmpViewportCanvas({
   onZoomChange,
   onSelectTile,
 }: TmpViewportCanvasProps) {
+  const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -308,7 +310,7 @@ export function TmpViewportCanvas({
         </div>
       ) : !isRendering && !renderError ? (
         <div className="text-xs text-zinc-500">
-          Nenhum dado visual renderizável encontrado neste arquivo .tmp.
+          {t("tmpViewer.viewport.noVisualData")}
         </div>
       ) : null}
 
@@ -316,14 +318,14 @@ export function TmpViewportCanvas({
       {isRendering && (
         <div className="pointer-events-none absolute top-3 left-3 inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/90 px-2.5 py-1 text-[11px] text-zinc-300 shadow">
           <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-          Renderizando terreno isométrico...
+          {t("tmpViewer.viewport.rendering")}
         </div>
       )}
 
       {/* error banner - component */}
       {renderError && (
         <div className="absolute top-3 right-3 max-w-sm rounded border border-red-500/40 bg-red-950/90 px-3 py-2 text-xs text-red-200 shadow">
-          Falha ao renderizar TMP: {renderError}
+          {t("tmpViewer.viewport.renderFailed", { error: renderError })}
         </div>
       )}
 
@@ -332,10 +334,12 @@ export function TmpViewportCanvas({
         <span className="rounded border border-zinc-800/80 bg-zinc-950/85 px-2 py-0.5 font-mono">
           {renderResult ? `${renderResult.width}×${renderResult.height}px` : "—"} ·{" "}
           {Math.round(zoom * 100)}%
-          {hoveredTileIndex !== null ? ` · Sub-tile #${hoveredTileIndex}` : ""}
+          {hoveredTileIndex !== null
+            ? ` · ${t("tmpViewer.viewport.subtileHover", { index: hoveredTileIndex })}`
+            : ""}
         </span>
         <span className="hidden rounded border border-zinc-800/80 bg-zinc-950/85 px-2 py-0.5 md:inline">
-          Arraste para mover · Scroll para zoom · Clique em um sub-tile para inspecionar
+          {t("tmpViewer.viewport.controlsHint")}
         </span>
       </div>
     </div>

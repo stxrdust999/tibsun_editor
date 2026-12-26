@@ -20,6 +20,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import {
   clearWebFallbackShp,
   isWebFallbackActive,
@@ -50,6 +51,21 @@ function formatCompactGamePath(path: string): string {
   return `${segments[0]}\\…\\${segments[segments.length - 1]}`;
 }
 
+const REMAP_PRESET_TRANSLATION_KEYS: Record<
+  string,
+  | "workbench.statusBar.remapPresets.original"
+  | "workbench.statusBar.remapPresets.gdiGold"
+  | "workbench.statusBar.remapPresets.nodRed"
+  | "workbench.statusBar.remapPresets.blue"
+  | "workbench.statusBar.remapPresets.green"
+> = {
+  original: "workbench.statusBar.remapPresets.original",
+  "gdi-gold": "workbench.statusBar.remapPresets.gdiGold",
+  "nod-red": "workbench.statusBar.remapPresets.nodRed",
+  blue: "workbench.statusBar.remapPresets.blue",
+  green: "workbench.statusBar.remapPresets.green",
+};
+
 /**
  * Compact IDE status bar pinned to the bottom of the workbench.
  * Exposes diagnostics counters, Tiberian Sun game directory configuration popover,
@@ -57,6 +73,8 @@ function formatCompactGamePath(path: string): string {
  * and faction remap selection.
  */
 export function StatusBar() {
+  const { t } = useTranslation();
+
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
   const openModProjectTab = useWorkbenchStore((state) => state.openModProjectTab);
   const addLog = useWorkbenchStore((state) => state.addLog);
@@ -120,14 +138,14 @@ export function StatusBar() {
   const handleChooseGameFolder = async () => {
     try {
       const selectedDir = await openDirectoryDialog({
-        title: "Selecionar pasta do Tiberian Sun / Firestorm",
+        title: t("workbench.statusBar.dialogs.selectGameDirTitle"),
         defaultPath: gameDir ?? undefined,
       });
       if (!selectedDir) return;
       await setGameDirectory(selectedDir);
       setGamePopoverOpen(false);
     } catch (error) {
-      addLog("error", "Jogo", `Erro ao escolher pasta do jogo: ${String(error)}`);
+      addLog("error", "Jogo", t("workbench.statusBar.logs.gameDirError", { error: String(error) }));
     }
   };
 
@@ -140,12 +158,18 @@ export function StatusBar() {
     if (value === "__load__") {
       try {
         const selected = await openFileDialog({
-          title: "Carregar paleta (.pal)",
-          filters: [{ name: "Paletas Westwood / JASC", extensions: ["pal"] }],
+          title: t("workbench.statusBar.dialogs.loadPaletteTitle"),
+          filters: [
+            { name: t("workbench.statusBar.dialogs.paletteFilterName"), extensions: ["pal"] },
+          ],
         });
         if (typeof selected === "string") await loadPaletteFile(selected);
       } catch (error) {
-        addLog("error", "Paleta", `Erro ao selecionar paleta: ${String(error)}`);
+        addLog(
+          "error",
+          "PAL",
+          t("workbench.statusBar.logs.paletteSelectError", { error: String(error) }),
+        );
       }
       return;
     }
@@ -153,21 +177,36 @@ export function StatusBar() {
     if (value === "__export_all__") {
       try {
         const selectedDir = await openDirectoryDialog({
-          title: "Selecionar pasta para exportar paletas (.pal)",
+          title: t("workbench.statusBar.dialogs.exportPalettesTitle"),
         });
         if (!selectedDir) return;
         const result = await palExportAll(selectedDir);
         const foldersSuffix =
           result.foldersCreated.length > 0
-            ? ` (subpastas: ${result.foldersCreated.join(", ")})`
+            ? t("workbench.statusBar.logs.subfoldersSuffix", {
+                folders: result.foldersCreated.join(", "),
+              })
             : "";
         addLog(
           "success",
-          "Paleta",
-          `${result.exportedCount} paleta${result.exportedCount === 1 ? "" : "s"} exportada${result.exportedCount === 1 ? "" : "s"} para ${result.destDir}${foldersSuffix}.`,
+          "PAL",
+          result.exportedCount === 1
+            ? t("workbench.statusBar.logs.palettesExportedOne", {
+                destDir: result.destDir,
+                suffix: foldersSuffix,
+              })
+            : t("workbench.statusBar.logs.palettesExportedMany", {
+                count: result.exportedCount,
+                destDir: result.destDir,
+                suffix: foldersSuffix,
+              }),
         );
       } catch (error) {
-        addLog("error", "Paleta", `Erro ao exportar paletas: ${String(error)}`);
+        addLog(
+          "error",
+          "PAL",
+          t("workbench.statusBar.logs.paletteExportError", { error: String(error) }),
+        );
       }
       return;
     }
@@ -184,7 +223,7 @@ export function StatusBar() {
   /** Clears the in-browser SHP draft persisted by the dev web fallback. */
   const handleClearWebDraft = async () => {
     await clearWebFallbackShp();
-    addLog("info", "Web Dev", "Rascunho SHP em localStorage limpo.");
+    addLog("info", "Web Dev", t("workbench.statusBar.logs.webDraftCleared"));
   };
 
   return (
@@ -195,7 +234,7 @@ export function StatusBar() {
         <button
           type="button"
           onClick={toggleBottomPanel}
-          title="Alternar painel de Problemas / Logs (Ctrl+J)"
+          title={t("workbench.statusBar.togglePanelTooltip")}
           className="flex items-center gap-2 rounded px-1 py-0.5 hover:bg-zinc-800 hover:text-zinc-200"
         >
           <Terminal className="h-3 w-3 text-amber-400" />
@@ -204,7 +243,7 @@ export function StatusBar() {
             {errorCount}
           </span>
           <span className="flex items-center gap-1">
-            <AlertTriangle className="h-3 w-3 text-amber-400" />
+            <AlertTriangle className="h-3 w-3 text-yellow-400" />
             {warningCount}
           </span>
         </button>
@@ -216,13 +255,16 @@ export function StatusBar() {
             onClick={() => setGamePopoverOpen((open) => !open)}
             title={
               gameDir
-                ? `Pasta do Tiberian Sun: ${gameDir} (${indexedFilesCount} arquivos no VFS)`
-                : "Configurar pasta de instalação do Tiberian Sun"
+                ? t("workbench.statusBar.gameDirTooltip", {
+                    path: gameDir,
+                    count: indexedFilesCount,
+                  })
+                : t("workbench.statusBar.configureGameDirTooltip")
             }
             className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 transition-colors ${
               gameDir
                 ? "text-emerald-300 hover:bg-zinc-800"
-                : "text-amber-300 hover:bg-zinc-800"
+                : "text-yellow-400 hover:bg-zinc-800"
             }`}
           >
             {isIndexing ? (
@@ -232,12 +274,17 @@ export function StatusBar() {
             )}
             <span className="max-w-64 truncate">
               {isIndexing
-                ? "Indexando TS..."
+                ? t("workbench.statusBar.indexingTs")
                 : gameDir
-                  ? `TS: ${formatCompactGamePath(gameDir)} (${palettes.length} paletas)`
-                  : `Configurar pasta do TS${
-                      detectedInstalls.length > 0 ? ` (${detectedInstalls.length} detectada)` : ""
-                    }`}
+                  ? t("workbench.statusBar.tsPathSummary", {
+                      path: formatCompactGamePath(gameDir),
+                      palettes: palettes.length,
+                    })
+                  : detectedInstalls.length > 0
+                    ? t("workbench.statusBar.configureTsFolderDetected", {
+                        count: detectedInstalls.length,
+                      })
+                    : t("workbench.statusBar.configureTsFolder")}
             </span>
           </button>
 
@@ -246,12 +293,12 @@ export function StatusBar() {
             <div className="absolute bottom-7 left-0 z-50 w-96 rounded-lg border border-zinc-700/90 bg-zinc-900 p-3 text-xs text-zinc-200 shadow-2xl">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-semibold text-zinc-100">
-                  Pasta do Jogo (Tiberian Sun / Firestorm)
+                  {t("workbench.statusBar.gamePopoverTitle")}
                 </span>
                 <button
                   type="button"
                   onClick={() => setGamePopoverOpen(false)}
-                  aria-label="Fechar seletor de pasta do jogo"
+                  aria-label={t("workbench.statusBar.closeGamePopoverAria")}
                   className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -264,34 +311,38 @@ export function StatusBar() {
                     {gameDir}
                   </div>
                   <div className="mt-1 text-zinc-400">
-                    {indexedFilesCount} arquivos indexados · {mixFiles.length} MIXs ·{" "}
-                    {palettes.length} paletas
+                    {t("workbench.statusBar.indexedDetails", {
+                      files: indexedFilesCount,
+                      mixes: mixFiles.length,
+                      palettes: palettes.length,
+                    })}
                   </div>
                 </div>
               ) : (
                 <p className="mb-3 text-[11px] text-zinc-400">
-                  Configure a pasta do jogo para habilitar VFS, Auto-Paleta, validação cruzada INI e
-                  Ctrl+Click para abrir assets.
+                  {t("workbench.statusBar.configureHint")}
                 </p>
               )}
 
               {/* detected installations - section */}
               <div className="mb-3 space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-semibold tracking-wider text-zinc-400 uppercase">
-                  <span>Instalações Detectadas ({detectedInstalls.length})</span>
+                  <span>
+                    {t("workbench.statusBar.detectedInstalls", { count: detectedInstalls.length })}
+                  </span>
                   <button
                     type="button"
                     onClick={() => void detectInstalls()}
                     className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                   >
                     <RefreshCw className="h-2.5 w-2.5" />
-                    <span>Reescanear</span>
+                    <span>{t("workbench.statusBar.rescan")}</span>
                   </button>
                 </div>
 
                 {detectedInstalls.length === 0 ? (
                   <p className="rounded border border-zinc-800 bg-zinc-950/60 px-2.5 py-2 text-[11px] text-zinc-500">
-                    Nenhuma instalação detectada automaticamente nos caminhos padrão.
+                    {t("workbench.statusBar.noDetectedInstalls")}
                   </p>
                 ) : (
                   <ul className="max-h-36 space-y-1 overflow-y-auto">
@@ -344,7 +395,7 @@ export function StatusBar() {
                 className="flex w-full items-center justify-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-                <span>Escolher pasta manualmente...</span>
+                <span>{t("workbench.statusBar.chooseFolderManually")}</span>
               </button>
             </div>
           )}
@@ -355,8 +406,8 @@ export function StatusBar() {
           <div className="flex items-center gap-1">
             {activeArchive.isEncrypted && (
               <span
-                title={`MIX "${activeArchive.name}": cabeçalho criptografado com Blowfish`}
-                className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
+                title={t("workbench.statusBar.mixEncryptedTooltip", { name: activeArchive.name })}
+                className="inline-flex items-center gap-0.5 rounded bg-yellow-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-yellow-400"
               >
                 <Lock className="h-2.5 w-2.5" />
                 ENC
@@ -364,7 +415,7 @@ export function StatusBar() {
             )}
             {activeArchive.hasChecksum && (
               <span
-                title={`MIX "${activeArchive.name}": checksum SHA-1 presente`}
+                title={t("workbench.statusBar.mixSha1Tooltip", { name: activeArchive.name })}
                 className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
               >
                 <ShieldCheck className="h-2.5 w-2.5" />
@@ -377,7 +428,9 @@ export function StatusBar() {
         {/* mix count - section */}
         <span className="hidden items-center gap-1 text-zinc-500 md:flex">
           <FolderArchive className="h-3 w-3" />
-          {rootMixCount} MIX aberto{rootMixCount === 1 ? "" : "s"}
+          {rootMixCount === 1
+            ? t("workbench.statusBar.openMixCountOne")
+            : t("workbench.statusBar.openMixCountMany", { count: rootMixCount })}
         </span>
 
         {/* active mod project chip - action */}
@@ -385,7 +438,10 @@ export function StatusBar() {
           <button
             type="button"
             onClick={openModProjectTab}
-            title={`Projeto de Mod: ${modProject.manifest.name} (${modProject.projectDir})`}
+            title={t("workbench.statusBar.modProjectTooltip", {
+              name: modProject.manifest.name,
+              dir: modProject.projectDir,
+            })}
             className="inline-flex items-center gap-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200 transition-colors hover:bg-amber-500/20"
           >
             <Package className="h-3 w-3 shrink-0 text-amber-400" />
@@ -409,7 +465,7 @@ export function StatusBar() {
         {webFallbackActive && (
           <div className="flex items-center gap-1">
             <span
-              title="Modo fallback web em memória ativo (somente Vite dev fora do Tauri, com unittem.pal)"
+              title={t("workbench.statusBar.webFallbackTooltip")}
               className="inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/30"
             >
               <Globe className="h-2.5 w-2.5" />
@@ -418,11 +474,11 @@ export function StatusBar() {
             <button
               type="button"
               onClick={() => void handleClearWebDraft()}
-              title="Limpar rascunho SHP salvo em localStorage (tibsun_web_agent_shp_v1)"
+              title={t("workbench.statusBar.clearDraftTooltip")}
               className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
             >
               <Trash2 className="h-2.5 w-2.5" />
-              <span className="hidden sm:inline">Limpar rascunho</span>
+              <span className="hidden sm:inline">{t("workbench.statusBar.clearDraft")}</span>
             </button>
           </div>
         )}
@@ -434,7 +490,7 @@ export function StatusBar() {
         <button
           type="button"
           onClick={() => setAutoPaletteEnabled(!autoPaletteEnabled)}
-          title="Ativar ou desativar seleção automática de paleta ao abrir sprites SHP"
+          title={t("workbench.statusBar.autoPalTooltip")}
           className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
             autoPaletteEnabled
               ? "bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
@@ -442,13 +498,13 @@ export function StatusBar() {
           }`}
         >
           <Sparkles className="h-3 w-3" />
-          <span>Auto-PAL: {autoPaletteEnabled ? "ON" : "OFF"}</span>
+          <span>Auto-PAL: {autoPaletteEnabled ? t("common.on") : t("common.off")}</span>
         </button>
 
         {/* active palette selector - field */}
         <label className="flex items-center gap-1.5">
           <Palette className="h-3 w-3 text-amber-400" />
-          <span className="sr-only">Paleta ativa</span>
+          <span className="sr-only">{t("workbench.statusBar.activePaletteSr")}</span>
           <select
             value={activePaletteId ?? ""}
             onChange={(event) => void handlePaletteSelectChange(event.target.value)}
@@ -456,7 +512,7 @@ export function StatusBar() {
           >
             {palettes.length === 0 && (
               <option value="" className="bg-zinc-900">
-                {activePalette?.name ?? "Sem paleta"}
+                {activePalette?.name ?? t("workbench.statusBar.noPalette")}
               </option>
             )}
             {palettes.map((palette) => (
@@ -465,10 +521,10 @@ export function StatusBar() {
               </option>
             ))}
             <option value="__load__" className="bg-zinc-900 text-amber-300">
-              + Carregar arquivo .pal...
+              {t("workbench.statusBar.loadPaletteOption")}
             </option>
             <option value="__export_all__" className="bg-zinc-900 text-emerald-300">
-              ↓ Exportar todas as paletas (.pal)...
+              {t("workbench.statusBar.exportAllPalettesOption")}
             </option>
           </select>
         </label>
@@ -483,17 +539,21 @@ export function StatusBar() {
                 : "transparent",
             }}
           />
-          <span className="sr-only">Cor de Remap da Facção</span>
+          <span className="sr-only">{t("workbench.statusBar.remapColorSr")}</span>
           <select
             value={activePreset.id}
             onChange={(event) => handleRemapChange(event.target.value)}
             className="cursor-pointer rounded bg-transparent pr-1 text-[11px] text-zinc-200 outline-none hover:bg-zinc-800"
           >
-            {REMAP_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id} className="bg-zinc-900">
-                Remap: {preset.label}
-              </option>
-            ))}
+            {REMAP_PRESETS.map((preset) => {
+              const presetKey = REMAP_PRESET_TRANSLATION_KEYS[preset.id];
+              const presetLabel = presetKey ? t(presetKey) : preset.label;
+              return (
+                <option key={preset.id} value={preset.id} className="bg-zinc-900">
+                  {t("workbench.statusBar.remapLabel", { label: presetLabel })}
+                </option>
+              );
+            })}
           </select>
         </label>
       </div>

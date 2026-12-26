@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from '../../i18n';
 import {
   openFileDialog,
   saveFileDialog,
@@ -47,6 +48,7 @@ const MAX_HISTORY_ENTRIES = 80;
  *   and 4th-zone Contextual Inspector (Sections, `.hva` Player, 256-color Palette + Faction Remap).
  */
 export function VxlStudio({ vxlId }: VxlStudioProps) {
+  const { t } = useTranslation();
   const vxlInfo = useWorkbenchStore((state) => state.vxlDocuments[vxlId]);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
   const updateVxlDocument = useWorkbenchStore((state) => state.updateVxlDocument);
@@ -106,10 +108,14 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
           return next;
         });
       } catch (error) {
-        addLog('error', 'VXL Studio', `Erro ao carregar voxels da seção #${sectionIndex}: ${String(error)}`);
+        addLog(
+          'error',
+          'VXL Studio',
+          t('vxlStudio.logs.loadSectionError', { sectionIndex, error: String(error) }),
+        );
       }
     },
-    [addLog, vxlId],
+    [addLog, t, vxlId],
   );
 
   /** Loads all sections when switching or opening a VXL document. */
@@ -134,7 +140,8 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
             : (vxlInfo.sections[0]?.index ?? 0),
         );
       } catch (error) {
-        if (!cancelled) addLog('error', 'VXL Studio', `Falha ao carregar geometria 3D: ${String(error)}`);
+        if (!cancelled)
+          addLog('error', 'VXL Studio', t('vxlStudio.logs.loadGeometryError', { error: String(error) }));
       } finally {
         if (!cancelled) setIsBusy(false);
       }
@@ -176,13 +183,18 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
         setHvaMatrices(matrices);
       })
       .catch((error) => {
-        if (!cancelled) addLog('warning', 'HVA', `Falha ao ler frame ${clampedFrame}: ${String(error)}`);
+        if (!cancelled)
+          addLog(
+            'warning',
+            'HVA',
+            t('vxlStudio.logs.hvaFrameError', { frame: clampedFrame, error: String(error) }),
+          );
       });
 
     return () => {
       cancelled = true;
     };
-  }, [addLog, hvaFrame, vxlId, vxlInfo?.hasHva, vxlInfo?.hvaFrameCount]);
+  }, [addLog, hvaFrame, t, vxlId, vxlInfo?.hasHva, vxlInfo?.hvaFrameCount]);
 
   /** Advances `.hva` animation frames on a fixed interval while playback is active. */
   useEffect(() => {
@@ -227,10 +239,10 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
           setRedoStack([]);
         }
       } catch (error) {
-        addLog('error', 'VXL Studio', `Erro ao editar voxels: ${String(error)}`);
+        addLog('error', 'VXL Studio', t('vxlStudio.logs.editVoxelsError', { error: String(error) }));
       }
     },
-    [addLog, autoNormals, loadSectionVoxels, setVxlTabDirty, updateVxlSectionMeta, vxlId],
+    [addLog, autoNormals, loadSectionVoxels, setVxlTabDirty, t, updateVxlSectionMeta, vxlId],
   );
 
   const handleAddVoxels = useCallback(
@@ -323,18 +335,22 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
       updateVxlSectionMeta(vxlId, updatedMeta);
       setVxlTabDirty(vxlId, true);
       await loadSectionVoxels(activeSectionIndex);
-      addLog('success', 'VXL Studio', `Normais TS recalculadas na seção #${activeSectionIndex}.`);
+      addLog(
+        'success',
+        'VXL Studio',
+        t('vxlStudio.logs.normalsRecalculated', { sectionIndex: activeSectionIndex }),
+      );
     } catch (error) {
-      addLog('error', 'VXL Studio', `Erro ao recalcular normais: ${String(error)}`);
+      addLog('error', 'VXL Studio', t('vxlStudio.logs.normalsError', { error: String(error) }));
     } finally {
       setIsBusy(false);
     }
-  }, [activeSectionIndex, addLog, loadSectionVoxels, setVxlTabDirty, updateVxlSectionMeta, vxlId]);
+  }, [activeSectionIndex, addLog, loadSectionVoxels, setVxlTabDirty, t, updateVxlSectionMeta, vxlId]);
 
   const handleImportExternal = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
-      title: 'Importar Modelo 3D (.vox / .obj)',
-      filters: [{ name: 'MagicaVoxel / Wavefront OBJ', extensions: ['vox', 'obj'] }],
+      title: t('vxlStudio.dialogs.importExternalTitle'),
+      filters: [{ name: t('vxlStudio.dialogs.importExternalFilter'), extensions: ['vox', 'obj'] }],
     });
     if (typeof selected !== 'string') return;
 
@@ -342,18 +358,18 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
     try {
       const imported = await vxlImportExternal(selected, activePaletteId ?? 0, 48);
       openVxlTab(imported, { initialDirty: true });
-      addLog('success', 'VXL Studio', `Modelo "${imported.name}" importado para VXL 3D.`);
+      addLog('success', 'VXL Studio', t('vxlStudio.logs.importSuccess', { name: imported.name }));
     } catch (error) {
-      addLog('error', 'VXL Studio', `Falha ao importar modelo externo: ${String(error)}`);
+      addLog('error', 'VXL Studio', t('vxlStudio.logs.importError', { error: String(error) }));
     } finally {
       setIsBusy(false);
     }
-  }, [activePaletteId, addLog, openVxlTab]);
+  }, [activePaletteId, addLog, openVxlTab, t]);
 
   const handleLoadHva = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
-      title: 'Carregar Animação Esquelética (.hva)',
-      filters: [{ name: 'Westwood HVA', extensions: ['hva'] }],
+      title: t('vxlStudio.dialogs.loadHvaTitle'),
+      filters: [{ name: t('vxlStudio.dialogs.loadHvaFilter'), extensions: ['hva'] }],
     });
     if (typeof selected !== 'string') return;
 
@@ -367,14 +383,14 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
       addLog(
         'success',
         'HVA',
-        `Animação carregada (${updated.hvaFrameCount} frames) para "${updated.name}".`,
+        t('vxlStudio.logs.hvaLoaded', { count: updated.hvaFrameCount, name: updated.name }),
       );
     } catch (error) {
-      addLog('error', 'HVA', `Erro ao carregar arquivo .hva: ${String(error)}`);
+      addLog('error', 'HVA', t('vxlStudio.logs.hvaLoadError', { error: String(error) }));
     } finally {
       setIsBusy(false);
     }
-  }, [addLog, updateVxlDocument, vxlId]);
+  }, [addLog, t, updateVxlDocument, vxlId]);
 
   /** Persists the VXL either back into its source MIX archive in-place or to a disk `.vxl` path. */
   const handleSave = useCallback(
@@ -397,10 +413,14 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
           const updatedMix = await vxlSaveToMix(vxlId, activeTab.mixId, activeTab.entryId);
           useMixStore.getState().refreshMixFromDto(updatedMix);
           setVxlTabDirty(vxlId, false);
-          addLog('success', 'VXL Studio', `Entrada "${vxlInfo.name}" salva em "${updatedMix.name}".`);
+          addLog(
+            'success',
+            'VXL Studio',
+            t('vxlStudio.logs.savedToMix', { name: vxlInfo.name, mixName: updatedMix.name }),
+          );
           return true;
         } catch (error) {
-          addLog('error', 'VXL Studio', `Falha ao salvar .vxl no MIX: ${String(error)}`);
+          addLog('error', 'VXL Studio', t('vxlStudio.logs.saveToMixError', { error: String(error) }));
           return false;
         } finally {
           setIsSaving(false);
@@ -410,11 +430,13 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
       let targetPath = options?.saveAs ? null : vxlInfo.path;
       if (!targetPath) {
         targetPath = await saveFileDialog({
-          title: options?.saveAs ? 'Salvar Modelo VXL como...' : 'Salvar Modelo VXL',
+          title: options?.saveAs
+            ? t('vxlStudio.dialogs.saveAsTitle')
+            : t('vxlStudio.dialogs.saveTitle'),
           defaultPath: vxlInfo.name.toLowerCase().endsWith('.vxl')
             ? vxlInfo.name
             : `${vxlInfo.name}.vxl`,
-          filters: [{ name: 'Westwood VXL', extensions: ['vxl'] }],
+          filters: [{ name: t('vxlStudio.dialogs.saveFilter'), extensions: ['vxl'] }],
         });
       }
       if (!targetPath) return false;
@@ -424,16 +446,16 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
         await vxlSave(vxlId, targetPath);
         updateVxlDocument({ ...vxlInfo, path: targetPath });
         setVxlTabDirty(vxlId, false);
-        addLog('success', 'VXL Studio', `Arquivo salvo em "${targetPath}".`);
+        addLog('success', 'VXL Studio', t('vxlStudio.logs.savedToDisk', { path: targetPath }));
         return true;
       } catch (error) {
-        addLog('error', 'VXL Studio', `Falha ao salvar .vxl: ${String(error)}`);
+        addLog('error', 'VXL Studio', t('vxlStudio.logs.saveError', { error: String(error) }));
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [addLog, isSaving, setVxlTabDirty, updateVxlDocument, vxlId, vxlInfo],
+    [addLog, isSaving, setVxlTabDirty, t, updateVxlDocument, vxlId, vxlInfo],
   );
 
   /** Registers the tab save handler so dirty-close prompts can persist this VXL document. */
@@ -445,11 +467,11 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
 
   const handleLoadPaletteFromDisk = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
-      title: 'Carregar Paleta (.pal)',
-      filters: [{ name: 'Paleta Westwood / JASC', extensions: ['pal'] }],
+      title: t('vxlStudio.dialogs.loadPaletteTitle'),
+      filters: [{ name: t('vxlStudio.dialogs.loadPaletteFilter'), extensions: ['pal'] }],
     });
     if (typeof selected === 'string') await loadPaletteFile(selected);
-  }, [loadPaletteFile]);
+  }, [loadPaletteFile, t]);
 
   const handleToggleSectionVisibility = useCallback((sectionIndex: number): void => {
     setHiddenSections((previous) => {
@@ -507,7 +529,7 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
   if (!vxlInfo) {
     return (
       <div className="flex flex-1 items-center justify-center bg-zinc-950 text-sm text-zinc-400">
-        Documento VXL #{vxlId} não encontrado na sessão atual.
+        {t('vxlStudio.notFound', { vxlId })}
       </div>
     );
   }
@@ -577,7 +599,7 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
         hvaFps={hvaFps}
         palettes={palettes}
         activePaletteId={activePaletteId}
-        paletteName={activePalette?.name ?? 'Padrão'}
+        paletteName={activePalette?.name ?? t('vxlStudio.defaultPaletteName')}
         paletteColors={paletteColors}
         remapColor={remapColor}
         selectedColorIndex={selectedColorIndex}

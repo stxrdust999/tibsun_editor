@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Loader2, PlusCircle } from "lucide-react";
+import { useTranslation } from "../../../i18n";
 import { openDirectoryDialog } from "../../../services/tauri/commands";
 import { useGameStore } from "../../../stores/useGameStore";
 import { useModProjectStore } from "../../../stores/useModProjectStore";
@@ -10,11 +11,12 @@ import type { ModIniMode } from "../../../types/ipc";
  * pre-filling the active game directory from `useGameStore` when available.
  */
 export function NewProjectForm() {
+  const { t } = useTranslation();
   const configuredGameDir = useGameStore((state) => state.gameDir);
   const initProject = useModProjectStore((state) => state.initProject);
   const isLoading = useModProjectStore((state) => state.isLoading);
 
-  const [name, setName] = useState("Meu Mod TS");
+  const [name, setName] = useState(() => t("modProject.newProjectForm.defaultName"));
   const [projectDir, setProjectDir] = useState("");
   const [gameDir, setGameDir] = useState(configuredGameDir ?? "");
   const [targetMix, setTargetMix] = useState("expand02.mix");
@@ -28,7 +30,7 @@ export function NewProjectForm() {
 
   const handleBrowseProjectDir = async (): Promise<void> => {
     const selected = await openDirectoryDialog({
-      title: "Escolher diretório de destino do Projeto de Mod",
+      title: t("modProject.dialogs.chooseProjectDir"),
       defaultPath: projectDir || undefined,
     });
     if (selected) {
@@ -39,7 +41,7 @@ export function NewProjectForm() {
 
   const handleBrowseGameDir = async (): Promise<void> => {
     const selected = await openDirectoryDialog({
-      title: "Escolher pasta de instalação do Tiberian Sun / Firestorm",
+      title: t("modProject.dialogs.chooseGameDir"),
       defaultPath: gameDir || configuredGameDir || undefined,
     });
     if (selected) setGameDir(selected);
@@ -51,11 +53,11 @@ export function NewProjectForm() {
     const trimmedDir = projectDir.trim();
 
     if (!trimmedName) {
-      setValidationError("Informe um nome para o projeto de mod.");
+      setValidationError(t("modProject.newProjectForm.errorNameRequired"));
       return;
     }
     if (!trimmedDir) {
-      setValidationError("Selecione o diretório de destino para criar o projeto.");
+      setValidationError(t("modProject.newProjectForm.errorDirRequired"));
       return;
     }
 
@@ -73,19 +75,23 @@ export function NewProjectForm() {
     <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3 text-xs">
       {/* mod name - field */}
       <label className="block">
-        <span className="mb-1 block font-medium text-zinc-300">Nome do Mod</span>
+        <span className="mb-1 block font-medium text-zinc-300">
+          {t("modProject.newProjectForm.modNameLabel")}
+        </span>
         <input
           type="text"
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="Ex.: Tiberian Sun Enhanced"
+          placeholder={t("modProject.newProjectForm.modNamePlaceholder")}
           className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-amber-500"
         />
       </label>
 
       {/* project destination directory - field */}
       <div>
-        <span className="mb-1 block font-medium text-zinc-300">Diretório do Projeto</span>
+        <span className="mb-1 block font-medium text-zinc-300">
+          {t("modProject.newProjectForm.projectDirLabel")}
+        </span>
         <div className="flex gap-1.5">
           <input
             type="text"
@@ -100,7 +106,7 @@ export function NewProjectForm() {
             className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-700"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>Pasta...</span>
+            <span>{t("modProject.newProjectForm.folderButton")}</span>
           </button>
         </div>
       </div>
@@ -108,15 +114,17 @@ export function NewProjectForm() {
       {/* target game directory - field */}
       <div>
         <span className="mb-1 block font-medium text-zinc-300">
-          Pasta do Jogo (`game_dir`)
-          <span className="ml-1.5 font-normal text-zinc-500">(opcional)</span>
+          {t("modProject.newProjectForm.gameDirLabel")}
+          <span className="ml-1.5 font-normal text-zinc-500">
+            {t("modProject.newProjectForm.optional")}
+          </span>
         </span>
         <div className="flex gap-1.5">
           <input
             type="text"
             value={gameDir}
             onChange={(event) => setGameDir(event.target.value)}
-            placeholder="Pré-preenchido da pasta do TS configurada"
+            placeholder={t("modProject.newProjectForm.gameDirPlaceholder")}
             className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-100 outline-none focus:border-amber-500"
           />
           <button
@@ -125,14 +133,16 @@ export function NewProjectForm() {
             className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-zinc-200 transition-colors hover:bg-zinc-700"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>Pasta...</span>
+            <span>{t("modProject.newProjectForm.folderButton")}</span>
           </button>
         </div>
       </div>
 
       {/* target mix - field */}
       <label className="block">
-        <span className="mb-1 block font-medium text-zinc-300">MIX Alvo (`target_mix`)</span>
+        <span className="mb-1 block font-medium text-zinc-300">
+          {t("modProject.newProjectForm.targetMixLabel")}
+        </span>
         <input
           type="text"
           value={targetMix}
@@ -144,7 +154,9 @@ export function NewProjectForm() {
 
       {/* ini mode selector - section */}
       <div>
-        <span className="mb-1.5 block font-medium text-zinc-300">Modo INI</span>
+        <span className="mb-1.5 block font-medium text-zinc-300">
+          {t("modProject.newProjectForm.iniModeLabel")}
+        </span>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -155,9 +167,9 @@ export function NewProjectForm() {
                 : "border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
             }`}
           >
-            <div className="font-semibold">Merge (Delta)</div>
+            <div className="font-semibold">{t("modProject.manifest.iniModeMerge")}</div>
             <div className="mt-0.5 text-[10px] opacity-80">
-              Aplica apenas alterações sobre o INI base do jogo.
+              {t("modProject.newProjectForm.iniModeMergeDesc")}
             </div>
           </button>
 
@@ -170,9 +182,9 @@ export function NewProjectForm() {
                 : "border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
             }`}
           >
-            <div className="font-semibold">Override (Completo)</div>
+            <div className="font-semibold">{t("modProject.manifest.iniModeOverride")}</div>
             <div className="mt-0.5 text-[10px] opacity-80">
-              Substitui o arquivo INI inteiro pelo do projeto.
+              {t("modProject.newProjectForm.iniModeOverrideDesc")}
             </div>
           </button>
         </div>
@@ -195,7 +207,7 @@ export function NewProjectForm() {
         ) : (
           <PlusCircle className="h-3.5 w-3.5" />
         )}
-        <span>Criar Projeto de Mod</span>
+        <span>{t("modProject.newProjectForm.submitButton")}</span>
       </button>
     </form>
   );

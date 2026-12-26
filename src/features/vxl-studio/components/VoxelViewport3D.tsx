@@ -2,6 +2,7 @@ import { RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { useTranslation } from '../../../i18n';
 import type {
   HvaMatrix3x4,
   RgbTuple,
@@ -184,6 +185,7 @@ export function VoxelViewport3D({
   onPaintVoxels,
   onPickColor,
 }: VoxelViewport3DProps) {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredCoord, setHoveredCoord] = useState<[number, number, number] | null>(null);
 
@@ -778,16 +780,20 @@ export function VoxelViewport3D({
         <button
           type="button"
           onClick={() => resetCameraToSection(activeSection)}
-          title="Centralizar câmera na seção ativa"
+          title={t('vxlStudio.viewport.resetCameraTitle')}
           className="pointer-events-auto flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950/85 px-2 py-1 text-[11px] text-zinc-300 backdrop-blur-xs hover:border-zinc-700 hover:text-zinc-100"
         >
           <RotateCcw className="h-3 w-3 text-amber-400" />
-          <span>Resetar Câmera</span>
+          <span>{t('vxlStudio.viewport.resetCamera')}</span>
         </button>
 
         {activeSection && (
           <span className="rounded border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[10px] text-zinc-400 backdrop-blur-xs">
-            Grid {activeSection.cx}×{activeSection.cy}×{activeSection.cz}
+            {t('vxlStudio.viewport.gridDimensions', {
+              cx: activeSection.cx,
+              cy: activeSection.cy,
+              cz: activeSection.cz,
+            })}
           </span>
         )}
       </div>
@@ -796,12 +802,16 @@ export function VoxelViewport3D({
       <div className="pointer-events-none absolute right-2.5 bottom-2.5 left-2.5 flex items-center justify-between gap-2 text-[10px]">
         <div className="rounded border border-zinc-800/90 bg-zinc-950/80 px-2 py-1 font-mono text-zinc-300 backdrop-blur-xs">
           {hoveredCoord !== null
-            ? `Voxel: X=${hoveredCoord[0]} Y=${hoveredCoord[1]} Z=${hoveredCoord[2]}`
-            : 'Passe o cursor sobre a fundação ou sobre um voxel'}
+            ? t('vxlStudio.viewport.voxelCoords', {
+                x: hoveredCoord[0],
+                y: hoveredCoord[1],
+                z: hoveredCoord[2],
+              })
+            : t('vxlStudio.viewport.hoverHint')}
         </div>
 
         <div className="hidden rounded border border-zinc-800/90 bg-zinc-950/80 px-2 py-1 text-zinc-400 backdrop-blur-xs md:block">
-          Esq: Editar · Dir/Meio: Orbitar · Shift+Dir: Pan · Scroll: Zoom
+          {t('vxlStudio.viewport.controlsHint')}
         </div>
       </div>
     </div>

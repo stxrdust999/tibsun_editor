@@ -10,12 +10,12 @@ import {
   FolderArchive,
   FolderOpen,
   ImagePlus,
-  Layers,
   Map,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Settings,
   Terminal,
   Upload,
   X,
@@ -26,6 +26,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import tibsunIcon from "../../assets/tibsun-icon.png";
+import tibsunLogoNeon from "../../assets/tibsun-logo-neon.png";
+import { useSettingsStore } from "../../features/settings/useSettingsStore";
+import { useTranslation } from "../../i18n";
 import {
   iniOpenFile,
   openFileDialog,
@@ -47,6 +51,8 @@ import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
  * file creation/import workflows, Quick Open, and bottom diagnostics panel.
  */
 export function ActivityBar() {
+  const { t } = useTranslation();
+
   const activeSection = useWorkbenchStore((state) => state.activeSection);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
   const sidebarVisible = useWorkbenchStore((state) => state.sidebarVisible);
@@ -67,6 +73,7 @@ export function ActivityBar() {
   const modProject = useModProjectStore((state) => state.project);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
+  const openSettingsModal = useSettingsStore((state) => state.openSettingsModal);
 
   const [navExpanded, setNavExpanded] = useState(true);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -99,35 +106,50 @@ export function ActivityBar() {
   const handleOpenMix = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo MIX",
+        title: t("workbench.activityBar.dialogs.openMixTitle"),
         filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
       });
       if (typeof selected === "string") await openMixFile(selected);
     } catch (error) {
-      addLog("error", "MIX", `Erro ao selecionar arquivo MIX: ${String(error)}`);
+      addLog(
+        "error",
+        "MIX",
+        t("workbench.activityBar.logs.mixSelectError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenShp = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo SHP",
+        title: t("workbench.activityBar.dialogs.openShpTitle"),
         filters: [{ name: "Tiberian Sun SHP", extensions: ["shp"] }],
       });
       if (typeof selected !== "string") return;
       const shpInfo = await shpOpenFile(selected);
       await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
       openShpTab(shpInfo);
-      addLog("success", "SHP", `Sprite "${shpInfo.name}" aberto (${shpInfo.frameCount} frames).`);
+      addLog(
+        "success",
+        "SHP",
+        t("workbench.activityBar.logs.shpOpened", {
+          name: shpInfo.name,
+          frames: shpInfo.frameCount,
+        }),
+      );
     } catch (error) {
-      addLog("error", "SHP", `Erro ao abrir arquivo SHP: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.activityBar.logs.shpOpenError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenIni = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo INI",
+        title: t("workbench.activityBar.dialogs.openIniTitle"),
         filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
       });
       if (typeof selected !== "string") return;
@@ -136,24 +158,33 @@ export function ActivityBar() {
       addLog(
         "success",
         "INI",
-        `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+        t("workbench.activityBar.logs.iniOpened", {
+          name: iniInfo.name,
+          sections: iniInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "INI", `Erro ao abrir arquivo INI: ${String(error)}`);
+      addLog(
+        "error",
+        "INI",
+        t("workbench.activityBar.logs.iniOpenError", { error: String(error) }),
+      );
     }
   };
 
   const handleImportPng = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "SHP", "Carregue uma paleta antes de importar imagens PNG.");
+      addLog("warning", "SHP", t("workbench.activityBar.logs.loadPaletteBeforePng"));
       return;
     }
 
     try {
       const selected = await openFileDialog({
-        title: "Importar PNGs para SHP",
+        title: t("workbench.activityBar.dialogs.importPngTitle"),
         multiple: true,
-        filters: [{ name: "Imagens PNG", extensions: ["png"] }],
+        filters: [
+          { name: t("workbench.activityBar.dialogs.pngFilterName"), extensions: ["png"] },
+        ],
       });
       if (!selected) return;
 
@@ -165,10 +196,17 @@ export function ActivityBar() {
       addLog(
         "success",
         "SHP",
-        `${filePaths.length} PNG(s) importado(s) em "${shpInfo.name}".`,
+        t("workbench.activityBar.logs.pngsImported", {
+          count: filePaths.length,
+          name: shpInfo.name,
+        }),
       );
     } catch (error) {
-      addLog("error", "SHP", `Falha ao importar PNGs: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.activityBar.logs.pngImportError", { error: String(error) }),
+      );
     }
   };
 
@@ -185,17 +223,26 @@ export function ActivityBar() {
       addLog(
         "success",
         "SHP",
-        `Novo SHP "${shpInfo.name}" criado (${safeWidth}×${safeHeight}, ${safeFrames} frame(s)).`,
+        t("workbench.activityBar.logs.shpCreated", {
+          name: shpInfo.name,
+          width: safeWidth,
+          height: safeHeight,
+          frames: safeFrames,
+        }),
       );
     } catch (error) {
-      addLog("error", "SHP", `Falha ao criar SHP: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.activityBar.logs.shpCreateError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenVxl = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir modelo VXL",
+        title: t("workbench.activityBar.dialogs.openVxlTitle"),
         filters: [{ name: "Tiberian Sun VXL", extensions: ["vxl"] }],
       });
       if (typeof selected !== "string") return;
@@ -205,16 +252,23 @@ export function ActivityBar() {
       addLog(
         "success",
         "VXL",
-        `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)).`,
+        t("workbench.activityBar.logs.vxlOpened", {
+          name: vxlInfo.name,
+          sections: vxlInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "VXL", `Erro ao abrir arquivo VXL: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.activityBar.logs.vxlOpenError", { error: String(error) }),
+      );
     }
   };
 
   const handleCreateNewVxl = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "VXL", "Carregue uma paleta antes de criar um modelo VXL.");
+      addLog("warning", "VXL", t("workbench.activityBar.logs.loadPaletteBeforeVxl"));
       return;
     }
 
@@ -230,23 +284,37 @@ export function ActivityBar() {
       addLog(
         "success",
         "VXL",
-        `Novo VXL "${vxlInfo.name}" criado (${safeCx}×${safeCy}×${safeCz}).`,
+        t("workbench.activityBar.logs.vxlCreated", {
+          name: vxlInfo.name,
+          cx: safeCx,
+          cy: safeCy,
+          cz: safeCz,
+        }),
       );
     } catch (error) {
-      addLog("error", "VXL", `Falha ao criar VXL: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.activityBar.logs.vxlCreateError", { error: String(error) }),
+      );
     }
   };
 
   const handleImportExternalVxl = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "VXL", "Carregue uma paleta antes de importar modelos .vox/.obj.");
+      addLog("warning", "VXL", t("workbench.activityBar.logs.loadPaletteBeforeImportVxl"));
       return;
     }
 
     try {
       const selected = await openFileDialog({
-        title: "Importar MagicaVoxel (.vox) ou Wavefront (.obj)",
-        filters: [{ name: "Modelos 3D (.vox / .obj)", extensions: ["vox", "obj"] }],
+        title: t("workbench.activityBar.dialogs.importExternalVxlTitle"),
+        filters: [
+          {
+            name: t("workbench.activityBar.dialogs.externalVxlFilterName"),
+            extensions: ["vox", "obj"],
+          },
+        ],
       });
       if (typeof selected !== "string") return;
 
@@ -255,17 +323,24 @@ export function ActivityBar() {
       addLog(
         "success",
         "VXL",
-        `Modelo "${vxlInfo.name}" importado (${vxlInfo.sections.length} seção(ões)).`,
+        t("workbench.activityBar.logs.vxlImported", {
+          name: vxlInfo.name,
+          sections: vxlInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "VXL", `Falha ao importar modelo externo: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.activityBar.logs.vxlImportError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenTmp = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir terreno isométrico TMP",
+        title: t("workbench.activityBar.dialogs.openTmpTitle"),
         filters: [{ name: "Tiberian Sun TMP", extensions: ["tmp", "tem", "sno"] }],
       });
       if (typeof selected !== "string") return;
@@ -275,10 +350,19 @@ export function ActivityBar() {
       addLog(
         "success",
         "TMP",
-        `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+        t("workbench.activityBar.logs.tmpOpened", {
+          name: tmpInfo.name,
+          blocksX: tmpInfo.blocksX,
+          blocksY: tmpInfo.blocksY,
+          tiles: tmpInfo.tileCount,
+        }),
       );
     } catch (error) {
-      addLog("error", "TMP", `Erro ao abrir arquivo TMP: ${String(error)}`);
+      addLog(
+        "error",
+        "TMP",
+        t("workbench.activityBar.logs.tmpOpenError", { error: String(error) }),
+      );
     }
   };
 
@@ -292,7 +376,7 @@ export function ActivityBar() {
       <TooltipProvider delay={200}>
         <aside
           data-activity-bar
-          aria-label="Navegação Principal"
+          aria-label={t("workbench.activityBar.navAria")}
           className={`flex shrink-0 flex-col justify-between border-r border-zinc-800/90 bg-zinc-950 transition-[width] duration-150 select-none ${
             navExpanded ? "w-56" : "w-12"
           }`}
@@ -308,19 +392,21 @@ export function ActivityBar() {
                 <button
                   type="button"
                   onClick={openModProjectTab}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1 pr-1 text-left transition-colors hover:bg-zinc-900"
+                  title={modProject ? modProject.manifest.name : "TibSun Editor"}
+                  className="flex min-w-0 flex-1 flex-col justify-center rounded-md px-1 py-1 text-left transition-colors hover:bg-zinc-900"
                 >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/15 text-amber-400">
-                    <Layers className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1 leading-tight">
-                    <div className="truncate text-xs font-semibold text-zinc-100">
-                      TibSun Editor
-                    </div>
-                    <div className="truncate text-[10px] text-zinc-400">
-                      {modProject ? modProject.manifest.name : "Tiberian Sun / FS"}
-                    </div>
-                  </div>
+                  <img
+                    src={tibsunLogoNeon}
+                    alt="TibSun Editor"
+                    className={`w-auto max-w-full object-contain object-left ${
+                      modProject ? "h-6" : "h-7"
+                    }`}
+                  />
+                  {modProject && (
+                    <span className="mt-0.5 truncate text-[10px] leading-none text-zinc-400">
+                      {modProject.manifest.name}
+                    </span>
+                  )}
                 </button>
 
                 <Tooltip>
@@ -328,7 +414,7 @@ export function ActivityBar() {
                     render={
                       <button
                         type="button"
-                        aria-label="Recolher barra lateral"
+                        aria-label={t("workbench.activityBar.collapseSidebarAria")}
                         onClick={() => setNavExpanded(false)}
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
                       />
@@ -336,7 +422,9 @@ export function ActivityBar() {
                   >
                     <PanelLeftClose className="h-4 w-4" />
                   </TooltipTrigger>
-                  <TooltipContent side="right">Recolher menu lateral</TooltipContent>
+                  <TooltipContent side="right">
+                    {t("workbench.activityBar.collapseSidebarTooltip")}
+                  </TooltipContent>
                 </Tooltip>
               </>
             ) : (
@@ -345,15 +433,22 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Expandir barra lateral"
+                      aria-label={t("workbench.activityBar.expandSidebarAria")}
                       onClick={() => setNavExpanded(true)}
-                      className="flex h-8 w-8 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/15 text-amber-400 transition-colors hover:bg-amber-500/25"
+                      className="group relative flex h-9 w-9 items-center justify-center rounded-md transition-colors hover:bg-zinc-800/80"
                     />
                   }
                 >
-                  <PanelLeftOpen className="h-4 w-4" />
+                  <img
+                    src={tibsunIcon}
+                    alt="TibSun Editor"
+                    className="h-7 w-7 object-contain transition-opacity duration-150 group-hover:opacity-0"
+                  />
+                  <PanelLeftOpen className="absolute h-4 w-4 text-zinc-200 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Expandir menu lateral</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.expandSidebarTooltip")}
+                </TooltipContent>
               </Tooltip>
             )}
           </div>
@@ -364,7 +459,7 @@ export function ActivityBar() {
               {/* workbench group - section */}
               <div>
                 <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-zinc-500">
-                  Workbench
+                  {t("workbench.activityBar.workbenchGroup")}
                 </div>
                 <div className="space-y-0.5">
                   <button
@@ -378,7 +473,7 @@ export function ActivityBar() {
                   >
                     <span className="flex items-center gap-2.5 truncate">
                       <FolderArchive className="h-4 w-4 shrink-0" />
-                      <span className="truncate">MIX Explorer</span>
+                      <span className="truncate">{t("workbench.activityBar.mixExplorer")}</span>
                     </span>
                     <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
                       Ctrl+B
@@ -395,7 +490,7 @@ export function ActivityBar() {
                     }`}
                   >
                     <Columns2 className="h-4 w-4 shrink-0" />
-                    <span className="truncate">Dual Explorer</span>
+                    <span className="truncate">{t("workbench.activityBar.dualExplorer")}</span>
                   </button>
 
                   <button
@@ -409,7 +504,7 @@ export function ActivityBar() {
                   >
                     <span className="flex items-center gap-2.5 truncate">
                       <Package className="h-4 w-4 shrink-0" />
-                      <span className="truncate">Projeto de Mod</span>
+                      <span className="truncate">{t("workbench.activityBar.modProject")}</span>
                     </span>
                     {modProject && (
                       <span
@@ -419,7 +514,9 @@ export function ActivityBar() {
                             : "bg-amber-500/15 text-amber-300"
                         }`}
                       >
-                        {modProject.syncStatus.active ? "Synced" : "Aberto"}
+                        {modProject.syncStatus.active
+                          ? t("workbench.activityBar.statusSynced")
+                          : t("workbench.activityBar.statusOpen")}
                       </span>
                     )}
                   </button>
@@ -429,7 +526,7 @@ export function ActivityBar() {
               {/* studios collapsible groups - section */}
               <div>
                 <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-zinc-500">
-                  Estúdios & Assets
+                  {t("workbench.activityBar.studiosGroup")}
                 </div>
                 <div className="space-y-1">
                   {/* shp collapsible group */}
@@ -441,7 +538,7 @@ export function ActivityBar() {
                     >
                       <span className="flex items-center gap-2.5">
                         <FileImage className="h-4 w-4 shrink-0 text-amber-400/90" />
-                        <span>Sprites (SHP)</span>
+                        <span>{t("workbench.activityBar.spritesGroup")}</span>
                       </span>
                       <ChevronRight
                         className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
@@ -457,7 +554,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-                          <span>Abrir .shp</span>
+                          <span>{t("workbench.activityBar.openShpShort")}</span>
                         </button>
                         <button
                           type="button"
@@ -465,7 +562,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>Novo Sprite SHP</span>
+                          <span>{t("workbench.activityBar.newShpLabel")}</span>
                         </button>
                         <button
                           type="button"
@@ -473,7 +570,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <ImagePlus className="h-3.5 w-3.5 shrink-0" />
-                          <span>Importar PNGs</span>
+                          <span>{t("workbench.activityBar.importPngsShort")}</span>
                         </button>
                       </div>
                     )}
@@ -488,7 +585,7 @@ export function ActivityBar() {
                     >
                       <span className="flex items-center gap-2.5">
                         <Box className="h-4 w-4 shrink-0 text-violet-400/90" />
-                        <span>Voxels 3D (VXL)</span>
+                        <span>{t("workbench.activityBar.voxelsGroup")}</span>
                       </span>
                       <ChevronRight
                         className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
@@ -504,7 +601,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
                         >
                           <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-                          <span>Abrir .vxl</span>
+                          <span>{t("workbench.activityBar.openVxlShort")}</span>
                         </button>
                         <button
                           type="button"
@@ -512,7 +609,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
                         >
                           <Boxes className="h-3.5 w-3.5 shrink-0" />
-                          <span>Novo Modelo 3D</span>
+                          <span>{t("workbench.activityBar.newVxlShort")}</span>
                         </button>
                         <button
                           type="button"
@@ -520,7 +617,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
                         >
                           <Upload className="h-3.5 w-3.5 shrink-0" />
-                          <span>Importar .vox / .obj</span>
+                          <span>{t("workbench.activityBar.importVxlShort")}</span>
                         </button>
                       </div>
                     )}
@@ -535,7 +632,7 @@ export function ActivityBar() {
                     >
                       <span className="flex items-center gap-2.5">
                         <FileCode2 className="h-4 w-4 shrink-0 text-teal-400/90" />
-                        <span>Arquivos & Terreno</span>
+                        <span>{t("workbench.activityBar.filesTerrainGroup")}</span>
                       </span>
                       <ChevronRight
                         className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
@@ -551,7 +648,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <FolderOpen className="h-3.5 w-3.5 shrink-0" />
-                          <span>Abrir .mix</span>
+                          <span>{t("workbench.activityBar.openMixShort")}</span>
                         </button>
                         <button
                           type="button"
@@ -559,7 +656,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
                         >
                           <FileCode2 className="h-3.5 w-3.5 shrink-0" />
-                          <span>Abrir .ini</span>
+                          <span>{t("workbench.activityBar.openIniShort")}</span>
                         </button>
                         <button
                           type="button"
@@ -567,7 +664,7 @@ export function ActivityBar() {
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-teal-200"
                         >
                           <Map className="h-3.5 w-3.5 shrink-0" />
-                          <span>Abrir terreno .tmp</span>
+                          <span>{t("workbench.activityBar.openTmpShort")}</span>
                         </button>
                       </div>
                     )}
@@ -583,7 +680,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="MIX Explorer (Ctrl+B)"
+                      aria-label={t("workbench.activityBar.mixExplorerAria")}
                       onClick={handleExplorerClick}
                       className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
                         sidebarVisible && activeSection === "explorer"
@@ -599,7 +696,7 @@ export function ActivityBar() {
                   <FolderArchive className="h-4 w-4" />
                 </TooltipTrigger>
                 <TooltipContent side="right">
-                  <span>MIX Explorer</span>
+                  <span>{t("workbench.activityBar.mixExplorer")}</span>
                   <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
                     Ctrl+B
                   </kbd>
@@ -611,7 +708,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Dual Explorer (XCC)"
+                      aria-label={t("workbench.activityBar.dualExplorerXcc")}
                       onClick={openDualExplorerTab}
                       className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
                         activeTabId === "dual-explorer"
@@ -626,7 +723,9 @@ export function ActivityBar() {
                   )}
                   <Columns2 className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Dual Explorer (XCC)</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.dualExplorerXcc")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -634,7 +733,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Projeto de Mod"
+                      aria-label={t("workbench.activityBar.modProject")}
                       onClick={openModProjectTab}
                       className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
                         activeTabId === "mod-project"
@@ -657,7 +756,9 @@ export function ActivityBar() {
                   )}
                 </TooltipTrigger>
                 <TooltipContent side="right">
-                  {modProject ? `Projeto de Mod: ${modProject.manifest.name}` : "Projeto de Mod"}
+                  {modProject
+                    ? t("workbench.activityBar.modProjectNamed", { name: modProject.manifest.name })
+                    : t("workbench.activityBar.modProject")}
                 </TooltipContent>
               </Tooltip>
 
@@ -668,7 +769,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Abrir arquivo .mix"
+                      aria-label={t("workbench.activityBar.openMixTooltip")}
                       onClick={handleOpenMix}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                     />
@@ -676,7 +777,9 @@ export function ActivityBar() {
                 >
                   <FolderOpen className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Abrir arquivo .mix</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.openMixTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -684,7 +787,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Abrir arquivo .shp"
+                      aria-label={t("workbench.activityBar.openShpTooltip")}
                       onClick={handleOpenShp}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                     />
@@ -692,7 +795,9 @@ export function ActivityBar() {
                 >
                   <FileImage className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Abrir arquivo .shp</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.openShpTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -700,7 +805,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Abrir arquivo .ini"
+                      aria-label={t("workbench.activityBar.openIniTooltip")}
                       onClick={handleOpenIni}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                     />
@@ -708,7 +813,9 @@ export function ActivityBar() {
                 >
                   <FileCode2 className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Abrir arquivo .ini</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.openIniTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -716,7 +823,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Novo arquivo .shp"
+                      aria-label={t("workbench.activityBar.newShpTooltip")}
                       onClick={() => setNewShpModalOpen(true)}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                     />
@@ -724,7 +831,9 @@ export function ActivityBar() {
                 >
                   <FilePlus2 className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Novo arquivo .shp</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.newShpTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -732,7 +841,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Importar PNGs para SHP"
+                      aria-label={t("workbench.activityBar.importPngsTooltip")}
                       onClick={handleImportPng}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                     />
@@ -740,7 +849,9 @@ export function ActivityBar() {
                 >
                   <ImagePlus className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Importar PNGs para SHP</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.importPngsTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <div className="my-1 h-px w-6 shrink-0 bg-zinc-800" />
@@ -750,7 +861,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Novo VXL (3D)"
+                      aria-label={t("workbench.activityBar.newVxlTooltip")}
                       onClick={() => setNewVxlModalOpen(true)}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
                     />
@@ -758,7 +869,9 @@ export function ActivityBar() {
                 >
                   <Boxes className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Novo VXL (3D)</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.newVxlTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -766,7 +879,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Abrir arquivo .vxl"
+                      aria-label={t("workbench.activityBar.openVxlTooltip")}
                       onClick={handleOpenVxl}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
                     />
@@ -774,7 +887,9 @@ export function ActivityBar() {
                 >
                   <Box className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Abrir arquivo .vxl</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.openVxlTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -782,7 +897,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Importar .vox / .obj para VXL"
+                      aria-label={t("workbench.activityBar.importVxlTooltip")}
                       onClick={handleImportExternalVxl}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
                     />
@@ -790,7 +905,9 @@ export function ActivityBar() {
                 >
                   <Upload className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Importar .vox / .obj para VXL</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.importVxlTooltip")}
+                </TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -798,7 +915,7 @@ export function ActivityBar() {
                   render={
                     <button
                       type="button"
-                      aria-label="Abrir arquivo .tmp"
+                      aria-label={t("workbench.activityBar.openTmpTooltip")}
                       onClick={handleOpenTmp}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-teal-300"
                     />
@@ -806,7 +923,9 @@ export function ActivityBar() {
                 >
                   <Map className="h-4 w-4" />
                 </TooltipTrigger>
-                <TooltipContent side="right">Abrir arquivo .tmp</TooltipContent>
+                <TooltipContent side="right">
+                  {t("workbench.activityBar.openTmpTooltip")}
+                </TooltipContent>
               </Tooltip>
             </div>
           )}
@@ -826,7 +945,7 @@ export function ActivityBar() {
                 >
                   <span className="flex items-center gap-2.5">
                     <Search className="h-4 w-4 shrink-0 text-zinc-400" />
-                    <span>Busca Rápida</span>
+                    <span>{t("workbench.activityBar.quickOpen")}</span>
                   </span>
                   <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
                     Ctrl+P
@@ -844,10 +963,24 @@ export function ActivityBar() {
                 >
                   <span className="flex items-center gap-2.5">
                     <Terminal className="h-4 w-4 shrink-0" />
-                    <span>Logs & Problemas</span>
+                    <span>{t("workbench.activityBar.logsAndProblems")}</span>
                   </span>
                   <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
                     Ctrl+J
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openSettingsModal()}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Settings className="h-4 w-4 shrink-0 text-zinc-400" />
+                    <span>{t("workbench.activityBar.settings")}</span>
+                  </span>
+                  <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
+                    Ctrl+,
                   </kbd>
                 </button>
               </>
@@ -858,7 +991,7 @@ export function ActivityBar() {
                     render={
                       <button
                         type="button"
-                        aria-label="Busca Rápida (Ctrl+P)"
+                        aria-label={t("workbench.activityBar.quickOpenAria")}
                         onClick={() => setQuickOpenVisible(true)}
                         className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
                       />
@@ -867,7 +1000,7 @@ export function ActivityBar() {
                     <Search className="h-4 w-4" />
                   </TooltipTrigger>
                   <TooltipContent side="right">
-                    <span>Busca Rápida</span>
+                    <span>{t("workbench.activityBar.quickOpen")}</span>
                     <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
                       Ctrl+P
                     </kbd>
@@ -879,7 +1012,7 @@ export function ActivityBar() {
                     render={
                       <button
                         type="button"
-                        aria-label="Alternar Painel de Logs (Ctrl+J)"
+                        aria-label={t("workbench.activityBar.toggleLogsAria")}
                         onClick={toggleBottomPanel}
                         className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
                           bottomPanelOpen
@@ -892,9 +1025,30 @@ export function ActivityBar() {
                     <Terminal className="h-4 w-4" />
                   </TooltipTrigger>
                   <TooltipContent side="right">
-                    <span>Alternar Painel de Logs</span>
+                    <span>{t("workbench.activityBar.toggleLogs")}</span>
                     <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
                       Ctrl+J
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={t("workbench.activityBar.settingsAria")}
+                        onClick={() => openSettingsModal()}
+                        className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                      />
+                    }
+                  >
+                    <Settings className="h-4 w-4" />
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <span>{t("workbench.activityBar.settings")}</span>
+                    <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
+                      Ctrl+,
                     </kbd>
                   </TooltipContent>
                 </Tooltip>
@@ -915,7 +1069,9 @@ export function ActivityBar() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-zinc-100">Novo Sprite SHP</h2>
+              <h2 className="text-sm font-semibold text-zinc-100">
+                {t("workbench.activityBar.newShpModal.title")}
+              </h2>
               <button
                 type="button"
                 onClick={() => setNewShpModalOpen(false)}
@@ -937,7 +1093,7 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/20"
               >
-                Cameo 60×48
+                {t("workbench.activityBar.newShpModal.presetCameo")}
               </button>
               <button
                 type="button"
@@ -949,7 +1105,7 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
               >
-                Unidade 48×48
+                {t("workbench.activityBar.newShpModal.presetUnit")}
               </button>
               <button
                 type="button"
@@ -961,14 +1117,16 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
               >
-                Estrutura 96×96
+                {t("workbench.activityBar.newShpModal.presetBuilding")}
               </button>
             </div>
 
             <div className="space-y-2.5 text-xs">
               {/* name - field */}
               <label className="block">
-                <span className="mb-1 block text-zinc-400">Nome do arquivo</span>
+                <span className="mb-1 block text-zinc-400">
+                  {t("workbench.activityBar.newShpModal.fileName")}
+                </span>
                 <input
                   type="text"
                   value={newShpName}
@@ -980,7 +1138,9 @@ export function ActivityBar() {
               <div className="grid grid-cols-3 gap-2">
                 {/* width - field */}
                 <label className="block">
-                  <span className="mb-1 block text-zinc-400">Largura</span>
+                  <span className="mb-1 block text-zinc-400">
+                    {t("workbench.activityBar.newShpModal.width")}
+                  </span>
                   <input
                     type="number"
                     min={1}
@@ -993,7 +1153,9 @@ export function ActivityBar() {
 
                 {/* height - field */}
                 <label className="block">
-                  <span className="mb-1 block text-zinc-400">Altura</span>
+                  <span className="mb-1 block text-zinc-400">
+                    {t("workbench.activityBar.newShpModal.height")}
+                  </span>
                   <input
                     type="number"
                     min={1}
@@ -1006,7 +1168,9 @@ export function ActivityBar() {
 
                 {/* frames - field */}
                 <label className="block">
-                  <span className="mb-1 block text-zinc-400">Frames</span>
+                  <span className="mb-1 block text-zinc-400">
+                    {t("workbench.activityBar.newShpModal.frames")}
+                  </span>
                   <input
                     type="number"
                     min={1}
@@ -1025,14 +1189,14 @@ export function ActivityBar() {
                 onClick={() => setNewShpModalOpen(false)}
                 className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
                 onClick={handleCreateNewShp}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-medium text-zinc-950 hover:bg-amber-400"
               >
-                Criar SHP
+                {t("workbench.activityBar.newShpModal.createButton")}
               </button>
             </div>
           </div>
@@ -1050,7 +1214,9 @@ export function ActivityBar() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-zinc-100">Novo Modelo VXL (3D)</h2>
+              <h2 className="text-sm font-semibold text-zinc-100">
+                {t("workbench.activityBar.newVxlModal.title")}
+              </h2>
               <button
                 type="button"
                 onClick={() => setNewVxlModalOpen(false)}
@@ -1072,7 +1238,7 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-violet-500/40 bg-violet-500/10 px-2 py-1 text-xs text-violet-300 hover:bg-violet-500/20"
               >
-                Tanque 24×32×16
+                {t("workbench.activityBar.newVxlModal.presetTank")}
               </button>
               <button
                 type="button"
@@ -1084,7 +1250,7 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
               >
-                Torreta 16×16×12
+                {t("workbench.activityBar.newVxlModal.presetTurret")}
               </button>
               <button
                 type="button"
@@ -1096,14 +1262,16 @@ export function ActivityBar() {
                 }}
                 className="rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
               >
-                Bloco 16×16×16
+                {t("workbench.activityBar.newVxlModal.presetBlock")}
               </button>
             </div>
 
             <div className="space-y-2.5 text-xs">
               {/* name - field */}
               <label className="block">
-                <span className="mb-1 block text-zinc-400">Nome do arquivo</span>
+                <span className="mb-1 block text-zinc-400">
+                  {t("workbench.activityBar.newVxlModal.fileName")}
+                </span>
                 <input
                   type="text"
                   value={newVxlName}
@@ -1160,14 +1328,14 @@ export function ActivityBar() {
                 onClick={() => setNewVxlModalOpen(false)}
                 className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
                 onClick={handleCreateNewVxl}
                 className="rounded bg-violet-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-400"
               >
-                Criar VXL
+                {t("workbench.activityBar.newVxlModal.createButton")}
               </button>
             </div>
           </div>

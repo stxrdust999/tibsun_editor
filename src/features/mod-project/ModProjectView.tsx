@@ -20,6 +20,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import {
   iniOpenFile,
   openDirectoryDialog,
@@ -68,6 +69,7 @@ function createEmptySpriteRule(): SpriteCompileRuleDto {
  * editable `tibsun.mod.toml` manifest editor, and the 4th-zone `ModProjectInspector`.
  */
 export function ModProjectView() {
+  const { t } = useTranslation();
   const project = useModProjectStore((state) => state.project);
   const files = useModProjectStore((state) => state.files);
   const isLoading = useModProjectStore((state) => state.isLoading);
@@ -120,7 +122,7 @@ export function ModProjectView() {
 
   const handleOpenExistingProject = async (): Promise<void> => {
     const selectedDir = await openDirectoryDialog({
-      title: "Abrir pasta do Projeto de Mod (tibsun.mod.toml)",
+      title: t("modProject.dialogs.openProjectDir"),
     });
     if (selectedDir) await openProject(selectedDir);
   };
@@ -131,7 +133,7 @@ export function ModProjectView() {
       if (file.kind === "ini") {
         const iniInfo = await iniOpenFile(file.fullPath);
         openIniTab(iniInfo);
-        addLog("success", "INI", `INI "${iniInfo.name}" aberto a partir do projeto.`);
+        addLog("success", "INI", t("modProject.logs.iniOpened", { name: iniInfo.name }));
         return;
       }
 
@@ -139,7 +141,7 @@ export function ModProjectView() {
         const shpInfo = await shpOpenFile(file.fullPath);
         await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
         openShpTab(shpInfo);
-        addLog("success", "SHP", `Sprite "${shpInfo.name}" aberto a partir do projeto.`);
+        addLog("success", "SHP", t("modProject.logs.shpOpened", { name: shpInfo.name }));
         return;
       }
 
@@ -147,7 +149,7 @@ export function ModProjectView() {
         const vxlInfo = await vxlOpenFile(file.fullPath);
         await applyAutoPalette(vxlInfo.name, 0, 0);
         openVxlTab(vxlInfo);
-        addLog("success", "VXL", `Modelo "${vxlInfo.name}" aberto a partir do projeto.`);
+        addLog("success", "VXL", t("modProject.logs.vxlOpened", { name: vxlInfo.name }));
         return;
       }
 
@@ -155,20 +157,20 @@ export function ModProjectView() {
         const tmpInfo = await tmpOpenFile(file.fullPath);
         await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
         openTmpTab(tmpInfo);
-        addLog("success", "TMP", `Terreno "${tmpInfo.name}" aberto a partir do projeto.`);
+        addLog("success", "TMP", t("modProject.logs.tmpOpened", { name: tmpInfo.name }));
         return;
       }
 
       addLog(
         "info",
         "Mod Project",
-        `Arquivo "${file.relativePath}" não possui estúdio visual dedicado.`,
+        t("modProject.logs.noVisualStudio", { path: file.relativePath }),
       );
     } catch (error) {
       addLog(
         "error",
         "Mod Project",
-        `Não foi possível abrir "${file.relativePath}": ${String(error)}`,
+        t("modProject.logs.openFileError", { path: file.relativePath, error: String(error) }),
       );
     }
   };
@@ -246,10 +248,11 @@ export function ModProjectView() {
               <Package className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-zinc-100">Projetos de Mod (TibSun)</h1>
+              <h1 className="text-base font-semibold text-zinc-100">
+                {t("modProject.onboarding.title")}
+              </h1>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Organize INIs (Merge Delta ou Override), sprites compiláveis e empacotamento MIX com
-                build incremental, File Watcher e Sync seguro com backup/rollback.
+                {t("modProject.onboarding.subtitle")}
               </p>
             </div>
           </div>
@@ -267,14 +270,14 @@ export function ModProjectView() {
               <div>
                 <div className="mb-2 inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
                   <FolderOpen className="h-4 w-4 text-amber-400" />
-                  <span>Abrir Projeto (`tibsun.mod.toml`)</span>
+                  <span>{t("modProject.onboarding.openCardTitle")}</span>
                 </div>
                 <p className="text-xs leading-relaxed text-zinc-400">
-                  Selecione a pasta raiz de um projeto existente contendo o manifesto{" "}
+                  {t("modProject.onboarding.openCardDescPrefix")}{" "}
                   <code className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[11px] text-amber-300">
                     tibsun.mod.toml
                   </code>{" "}
-                  para retomar builds incrementais, inspeção de arquivos e sincronização com o jogo.
+                  {t("modProject.onboarding.openCardDescSuffix")}
                 </p>
               </div>
 
@@ -289,7 +292,7 @@ export function ModProjectView() {
                 ) : (
                   <FolderOpen className="h-3.5 w-3.5" />
                 )}
-                <span>Abrir Pasta do Projeto...</span>
+                <span>{t("modProject.onboarding.openFolderButton")}</span>
               </button>
             </section>
 
@@ -297,7 +300,7 @@ export function ModProjectView() {
             <section className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-5">
               <div className="mb-3 inline-flex items-center gap-2 text-sm font-semibold text-zinc-100">
                 <Package className="h-4 w-4 text-emerald-400" />
-                <span>Criar Novo Projeto de Mod</span>
+                <span>{t("modProject.onboarding.createCardTitle")}</span>
               </div>
               <NewProjectForm />
             </section>
@@ -344,7 +347,7 @@ export function ModProjectView() {
               ) : (
                 <Hammer className="h-3.5 w-3.5" />
               )}
-              <span>Build Incremental</span>
+              <span>{t("modProject.toolbar.incrementalBuild")}</span>
             </button>
 
             <button
@@ -354,7 +357,7 @@ export function ModProjectView() {
               className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200 transition-colors hover:bg-zinc-800 disabled:opacity-50"
             >
               <RefreshCw className="h-3 w-3" />
-              <span>Rebuild Forçado</span>
+              <span>{t("modProject.toolbar.forcedRebuild")}</span>
             </button>
 
             <button
@@ -368,18 +371,18 @@ export function ModProjectView() {
               ) : (
                 <FolderSync className="h-3.5 w-3.5" />
               )}
-              <span>Sync para Jogo</span>
+              <span>{t("modProject.toolbar.syncToGame")}</span>
             </button>
 
             <button
               type="button"
               disabled={isSyncing || !project.syncStatus.active}
               onClick={() => void deactivateProject()}
-              title="Reverter arquivos implantados e restaurar backups originais"
+              title={t("modProject.toolbar.deactivateModTitle")}
               className="inline-flex items-center gap-1 rounded border border-red-500/40 bg-red-500/10 px-2 py-1 text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" />
-              <span>Desativar Mod</span>
+              <span>{t("modProject.toolbar.deactivateMod")}</span>
             </button>
 
             <div className="mx-0.5 h-4 w-px bg-zinc-800" />
@@ -395,7 +398,11 @@ export function ModProjectView() {
               }`}
             >
               <Eye className="h-3 w-3" />
-              <span>Watcher: {project.watchEnabled ? "ON" : "OFF"}</span>
+              <span>
+                {t("modProject.toolbar.watcherStatus", {
+                  status: project.watchEnabled ? t("common.on") : t("common.off"),
+                })}
+              </span>
             </button>
 
             {/* hot-sync toggle - action */}
@@ -409,18 +416,22 @@ export function ModProjectView() {
               }`}
             >
               <Zap className="h-3 w-3" />
-              <span>Hot-Sync: {project.hotSyncEnabled ? "ON" : "OFF"}</span>
+              <span>
+                {t("modProject.toolbar.hotSyncStatus", {
+                  status: project.hotSyncEnabled ? t("common.on") : t("common.off"),
+                })}
+              </span>
             </button>
 
             {/* close project - action */}
             <button
               type="button"
               onClick={() => void closeProject()}
-              title="Fechar projeto atual"
+              title={t("modProject.toolbar.closeProjectTitle")}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 px-2 py-1 text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-800 hover:text-zinc-100"
             >
               <X className="h-3 w-3" />
-              <span>Fechar</span>
+              <span>{t("common.close")}</span>
             </button>
           </div>
         </div>
@@ -437,7 +448,9 @@ export function ModProjectView() {
           <section className="rounded-lg border border-zinc-800/90 bg-zinc-950/70">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 px-3 py-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-zinc-200">Arquivos do Projeto</span>
+                <span className="text-xs font-semibold text-zinc-200">
+                  {t("modProject.files.title")}
+                </span>
                 <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
                   {files.length}
                 </span>
@@ -453,7 +466,7 @@ export function ModProjectView() {
                       : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                   }`}
                 >
-                  Todos ({files.length})
+                  {t("modProject.files.filterAll", { count: files.length })}
                 </button>
                 <button
                   type="button"
@@ -464,7 +477,7 @@ export function ModProjectView() {
                       : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                   }`}
                 >
-                  INIs ({iniCount})
+                  {t("modProject.files.filterIni", { count: iniCount })}
                 </button>
                 <button
                   type="button"
@@ -475,12 +488,12 @@ export function ModProjectView() {
                       : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                   }`}
                 >
-                  Assets ({assetCount})
+                  {t("modProject.files.filterAsset", { count: assetCount })}
                 </button>
                 <button
                   type="button"
                   onClick={() => void refreshFiles()}
-                  title="Atualizar lista de arquivos"
+                  title={t("modProject.files.refreshTitle")}
                   className="ml-1 rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -490,8 +503,9 @@ export function ModProjectView() {
 
             {filteredFiles.length === 0 ? (
               <div className="px-3 py-5 text-center text-xs text-zinc-500">
-                Nenhum arquivo encontrado nesta categoria. Adicione arquivos nas pastas{" "}
-                <code className="font-mono text-zinc-400">{project.manifest.iniDir}</code> ou{" "}
+                {t("modProject.files.emptyPrefix")}{" "}
+                <code className="font-mono text-zinc-400">{project.manifest.iniDir}</code>{" "}
+                {t("modProject.files.emptyOr")}{" "}
                 <code className="font-mono text-zinc-400">{project.manifest.assetsDir}</code>.
               </div>
             ) : (
@@ -541,11 +555,11 @@ export function ModProjectView() {
               <div className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4 text-amber-400" />
                 <span className="text-xs font-semibold text-zinc-200">
-                  Configuração do Manifesto (`tibsun.mod.toml`)
+                  {t("modProject.manifest.title")}
                 </span>
                 {manifestDirty && (
                   <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                    Não salvo
+                    {t("modProject.manifest.unsaved")}
                   </span>
                 )}
               </div>
@@ -560,7 +574,7 @@ export function ModProjectView() {
                     }}
                     className="rounded border border-zinc-700 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800"
                   >
-                    Descartar
+                    {t("common.discard")}
                   </button>
                 )}
                 <button
@@ -574,7 +588,7 @@ export function ModProjectView() {
                   ) : (
                     <Save className="h-3 w-3" />
                   )}
-                  <span>Salvar Manifesto</span>
+                  <span>{t("modProject.manifest.saveManifest")}</span>
                 </button>
               </div>
             </div>
@@ -583,7 +597,9 @@ export function ModProjectView() {
             <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-2 lg:grid-cols-3">
               {/* target mix - field */}
               <label className="block">
-                <span className="mb-1 block text-[11px] text-zinc-400">MIX Alvo (`targetMix`)</span>
+                <span className="mb-1 block text-[11px] text-zinc-400">
+                  {t("modProject.manifest.targetMix")}
+                </span>
                 <input
                   type="text"
                   value={draftManifest.targetMix ?? ""}
@@ -600,7 +616,9 @@ export function ModProjectView() {
 
               {/* ini mode - field */}
               <label className="block">
-                <span className="mb-1 block text-[11px] text-zinc-400">Modo INI (`iniMode`)</span>
+                <span className="mb-1 block text-[11px] text-zinc-400">
+                  {t("modProject.manifest.iniMode")}
+                </span>
                 <select
                   value={draftManifest.iniMode}
                   onChange={(event) =>
@@ -608,15 +626,15 @@ export function ModProjectView() {
                   }
                   className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] text-zinc-100 outline-none focus:border-amber-500"
                 >
-                  <option value="merge">Merge (Delta)</option>
-                  <option value="override">Override (Completo)</option>
+                  <option value="merge">{t("modProject.manifest.iniModeMerge")}</option>
+                  <option value="override">{t("modProject.manifest.iniModeOverride")}</option>
                 </select>
               </label>
 
               {/* default palette - field */}
               <label className="block">
                 <span className="mb-1 block text-[11px] text-zinc-400">
-                  Paleta Padrão (`defaultPalette`)
+                  {t("modProject.manifest.defaultPalette")}
                 </span>
                 <input
                   type="text"
@@ -639,7 +657,9 @@ export function ModProjectView() {
                   }
                   className="accent-amber-500"
                 />
-                <span className="text-[11px] text-zinc-300">Deploy INI Solto</span>
+                <span className="text-[11px] text-zinc-300">
+                  {t("modProject.manifest.deployLooseIni")}
+                </span>
               </label>
 
               <label className="flex cursor-pointer items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
@@ -649,7 +669,9 @@ export function ModProjectView() {
                   onChange={(event) => updateManifestField("includeLmd", event.target.checked)}
                   className="accent-amber-500"
                 />
-                <span className="text-[11px] text-zinc-300">Incluir LMD</span>
+                <span className="text-[11px] text-zinc-300">
+                  {t("modProject.manifest.includeLmd")}
+                </span>
               </label>
 
               <label className="flex cursor-pointer items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
@@ -659,7 +681,9 @@ export function ModProjectView() {
                   onChange={(event) => updateManifestField("checksum", event.target.checked)}
                   className="accent-amber-500"
                 />
-                <span className="text-[11px] text-zinc-300">Checksum SHA-1</span>
+                <span className="text-[11px] text-zinc-300">
+                  {t("modProject.manifest.checksum")}
+                </span>
               </label>
 
               <label className="flex cursor-pointer items-center gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-1.5">
@@ -671,7 +695,9 @@ export function ModProjectView() {
                   }
                   className="accent-amber-500"
                 />
-                <span className="text-[11px] text-zinc-300">Validar antes de Empacotar</span>
+                <span className="text-[11px] text-zinc-300">
+                  {t("modProject.manifest.validateBeforePack")}
+                </span>
               </label>
             </div>
 
@@ -679,7 +705,9 @@ export function ModProjectView() {
             <div className="mt-4 border-t border-zinc-800/80 pt-3">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-                  Regras de Sprites (`[[sprites]]`) · {draftManifest.sprites.length}
+                  {t("modProject.manifest.spriteRulesTitle", {
+                    count: draftManifest.sprites.length,
+                  })}
                 </span>
                 <button
                   type="button"
@@ -687,13 +715,13 @@ export function ModProjectView() {
                   className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 hover:bg-zinc-800"
                 >
                   <Plus className="h-3 w-3 text-amber-400" />
-                  <span>Adicionar Regra</span>
+                  <span>{t("modProject.manifest.addRule")}</span>
                 </button>
               </div>
 
               {draftManifest.sprites.length === 0 ? (
                 <p className="rounded border border-zinc-800/70 bg-zinc-900/40 px-3 py-2 text-[11px] text-zinc-500">
-                  Nenhuma regra de compilação PNG → SHP configurada.
+                  {t("modProject.manifest.emptyRules")}
                 </p>
               ) : (
                 <div className="space-y-2">
@@ -703,7 +731,9 @@ export function ModProjectView() {
                       className="grid grid-cols-1 gap-2 rounded border border-zinc-800 bg-zinc-900/60 p-2.5 text-[11px] md:grid-cols-12"
                     >
                       <label className="md:col-span-3">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Origem (PNG)</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleSource")}
+                        </span>
                         <input
                           type="text"
                           value={rule.source}
@@ -715,7 +745,9 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-2">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Saída (SHP)</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleOutput")}
+                        </span>
                         <input
                           type="text"
                           value={rule.output}
@@ -727,11 +759,13 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-2">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Paleta</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.rulePalette")}
+                        </span>
                         <input
                           type="text"
                           value={rule.palette ?? ""}
-                          placeholder="(padrão)"
+                          placeholder={t("modProject.manifest.rulePalettePlaceholder")}
                           onChange={(event) =>
                             updateSpriteRule(
                               index,
@@ -744,7 +778,9 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-1">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Comp.</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleCompression")}
+                        </span>
                         <select
                           value={rule.compression}
                           onChange={(event) =>
@@ -763,7 +799,9 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-1">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Dither</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleDither")}
+                        </span>
                         <select
                           value={rule.dither}
                           onChange={(event) =>
@@ -781,7 +819,9 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-1">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Cols</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleCols")}
+                        </span>
                         <input
                           type="number"
                           min={1}
@@ -798,7 +838,9 @@ export function ModProjectView() {
                       </label>
 
                       <label className="md:col-span-1">
-                        <span className="mb-0.5 block text-[10px] text-zinc-500">Rows</span>
+                        <span className="mb-0.5 block text-[10px] text-zinc-500">
+                          {t("modProject.manifest.ruleRows")}
+                        </span>
                         <input
                           type="number"
                           min={1}
@@ -817,7 +859,9 @@ export function ModProjectView() {
                       <div className="flex items-end justify-end md:col-span-1">
                         <button
                           type="button"
-                          aria-label={`Remover regra ${rule.output}`}
+                          aria-label={t("modProject.manifest.removeRuleAria", {
+                            output: rule.output,
+                          })}
                           onClick={() => handleRemoveSpriteRule(index)}
                           className="rounded p-1.5 text-zinc-500 transition-colors hover:bg-red-500/15 hover:text-red-400"
                         >

@@ -16,6 +16,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { type TranslationKey, useTranslation } from "../../../i18n";
 import type { MixEntryDto, ShpThumbnailResult } from "../../../types/ipc";
 import {
   formatByteSize,
@@ -51,17 +52,17 @@ interface ThumbnailCardProps {
   onExtractEntry: (entry: MixEntryDto) => void;
 }
 
-/** Returns the primary context-menu label for a MIX entry, or `null` when it has no viewer. */
-function getPrimaryActionLabel(entry: MixEntryDto): string | null {
-  if (entry.kind === "mix") return "Entrar no MIX";
-  if (entry.kind === "pal") return "Ativar Paleta";
+/** Returns the primary context-menu translation key for a MIX entry, or `null` when it has no viewer. */
+function getPrimaryActionKey(entry: MixEntryDto): TranslationKey | null {
+  if (entry.kind === "mix") return "mixExplorer.entryList.enterMix";
+  if (entry.kind === "pal") return "mixExplorer.entryList.activatePalette";
   if (
     entry.kind === "shp" ||
     entry.kind === "ini" ||
     entry.kind === "vxl" ||
     entry.kind === "tmp"
   )
-    return "Abrir no Estúdio";
+    return "mixExplorer.entryList.openInStudio";
   return null;
 }
 
@@ -78,6 +79,7 @@ function MixThumbnailCard({
   onActivateEntry,
   onExtractEntry,
 }: ThumbnailCardProps) {
+  const { t } = useTranslation();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isShp = entry.kind === "shp";
@@ -93,7 +95,8 @@ function MixThumbnailCard({
 
   const displayName = getEntryDisplayName(entry);
   const hexId = formatEntryHexId(entry.idHex);
-  const primaryActionLabel = getPrimaryActionLabel(entry);
+  const primaryActionKey = getPrimaryActionKey(entry);
+  const primaryActionLabel = primaryActionKey ? t(primaryActionKey) : null;
 
   /** Defers IPC thumbnail decoding until the card enters or approaches the visible scrollport. */
   useEffect(() => {
@@ -200,7 +203,11 @@ function MixThumbnailCard({
           onClick={() => onSelectEntry(entry)}
           onDoubleClick={() => onActivateEntry(entry)}
           onContextMenu={() => onSelectEntry(entry)}
-          title={`${displayName} (ID: ${hexId} · ${formatByteSize(entry.size)})`}
+          title={t("mixExplorer.entryList.entryTooltip", {
+            name: displayName,
+            hexId,
+            size: formatByteSize(entry.size),
+          })}
           className={`relative flex cursor-pointer flex-col overflow-hidden rounded border transition-colors select-none ${
             isSelected
               ? "border-amber-500/80 bg-amber-500/10"
@@ -230,13 +237,15 @@ function MixThumbnailCard({
               ) : (
                 <div className="flex flex-col items-center gap-1 text-[10px] text-zinc-500">
                   <MixEntryIcon kind={entry.kind} className="h-5 w-5" />
-                  {hasThumbnailError && <span>Sem prévia</span>}
+                  {hasThumbnailError && <span>{t("mixExplorer.entryList.noPreview")}</span>}
                 </div>
               )
             ) : (
               <div className="flex flex-col items-center gap-1 text-[10px] text-zinc-500">
                 <MixEntryIcon kind={entry.kind} className="h-5 w-5" />
-                {isShp && activePaletteId === null && <span>Sem paleta</span>}
+                {isShp && activePaletteId === null && (
+                  <span>{t("mixExplorer.entryList.noPalette")}</span>
+                )}
               </div>
             )}
           </div>
@@ -277,16 +286,16 @@ function MixThumbnailCard({
         )}
         <ContextMenuItem onClick={() => onExtractEntry(entry)}>
           <Download className="h-3.5 w-3.5 text-zinc-400" />
-          <span>Extrair / Salvar como...</span>
+          <span>{t("mixExplorer.entryList.extractSaveAs")}</span>
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem onClick={() => void navigator.clipboard.writeText(displayName)}>
           <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-          <span>Copiar nome</span>
+          <span>{t("mixExplorer.entryList.copyName")}</span>
         </ContextMenuItem>
         <ContextMenuItem onClick={() => void navigator.clipboard.writeText(hexId)}>
           <Hash className="h-3.5 w-3.5 text-zinc-400" />
-          <span>Copiar ID Hex</span>
+          <span>{t("mixExplorer.entryList.copyHexId")}</span>
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -306,10 +315,12 @@ export function MixThumbnailGrid({
   onActivateEntry,
   onExtractEntry,
 }: MixThumbnailGridProps) {
+  const { t } = useTranslation();
+
   if (entries.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-4 text-center text-xs text-zinc-500">
-        Nenhuma entrada encontrada para os filtros atuais.
+        {t("mixExplorer.entryList.emptyFiltered")}
       </div>
     );
   }
@@ -318,7 +329,7 @@ export function MixThumbnailGrid({
     <div
       className="flex-1 overflow-y-auto p-2"
       role="listbox"
-      aria-label="Grade de thumbnails do arquivo MIX"
+      aria-label={t("mixExplorer.entryList.gridAria")}
     >
       <div className="grid grid-cols-2 gap-2">
         {entries.map((entry) => (

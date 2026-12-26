@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronRight, FolderOpen, ImagePlus, Palette, Play, Pause, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { useTranslation } from '../../../i18n';
+import type { TranslationKey } from '../../../i18n';
 import {
   CAMEO_HEIGHT,
   CAMEO_WIDTH,
@@ -43,12 +45,20 @@ export interface ContextualInspectorProps {
   onRequestFrameLoad: (frameIndex: number) => void;
 }
 
-const BACKGROUND_OPTIONS: readonly { id: PreviewBackground; label: string }[] = [
-  { id: 'checker', label: 'Xadrez' },
-  { id: 'black', label: 'Preto' },
-  { id: 'temperate', label: 'Temperate' },
-  { id: 'snow', label: 'Snow' },
+const BACKGROUND_OPTIONS: readonly { id: PreviewBackground; labelKey: TranslationKey }[] = [
+  { id: 'checker', labelKey: 'shpStudio.backgrounds.checker' },
+  { id: 'black', labelKey: 'shpStudio.backgrounds.black' },
+  { id: 'temperate', labelKey: 'shpStudio.backgrounds.temperate' },
+  { id: 'snow', labelKey: 'shpStudio.backgrounds.snow' },
 ];
+
+const REMAP_PRESET_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
+  original: 'shpStudio.remapPresets.original',
+  'gdi-gold': 'shpStudio.remapPresets.gdiGold',
+  'nod-red': 'shpStudio.remapPresets.nodRed',
+  blue: 'shpStudio.remapPresets.blue',
+  green: 'shpStudio.remapPresets.green',
+};
 
 /**
  * Right-side Contextual Inspector (4th Workbench zone) for SHP Studio.
@@ -82,6 +92,7 @@ export function ContextualInspector({
   onApplyCameoPixels,
   onRequestFrameLoad,
 }: ContextualInspectorProps) {
+  const { t } = useTranslation();
   const isCameoDimension = width === CAMEO_WIDTH && height === CAMEO_HEIGHT;
 
   const [previewScale, setPreviewScale] = useState<1 | 2>(2);
@@ -184,7 +195,7 @@ export function ContextualInspector({
     if (livePixels === null) return;
     const composited = applyCameoTemplate(livePixels, width, height, paletteColors, cameoOptions);
     onApplyCameoPixels(composited);
-    setCameoStatus('Template aplicado ao frame atual.');
+    setCameoStatus(t('shpStudio.cameo.statusTemplateApplied'));
   };
 
   const handleCameoImageImport = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -193,7 +204,7 @@ export function ContextualInspector({
     if (!selectedFile) return;
 
     try {
-      setCameoStatus('Quantizando imagem...');
+      setCameoStatus(t('shpStudio.cameo.statusQuantizing'));
       const quantized = await importAndQuantizeCameoImage(
         selectedFile,
         width,
@@ -203,10 +214,16 @@ export function ContextualInspector({
       );
       const composited = applyCameoTemplate(quantized, width, height, paletteColors, cameoOptions);
       onApplyCameoPixels(composited);
-      setCameoStatus(`Background "${selectedFile.name}" aplicado (${width}×${height}).`);
+      setCameoStatus(
+        t('shpStudio.cameo.statusBackgroundApplied', {
+          fileName: selectedFile.name,
+          width,
+          height,
+        }),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      setCameoStatus(`Erro ao importar: ${message}`);
+      setCameoStatus(t('shpStudio.cameo.statusImportError', { message }));
     }
   };
 
@@ -230,7 +247,7 @@ export function ContextualInspector({
       <section className="rounded-md border border-zinc-800 bg-zinc-950/90 p-2.5">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-            Live Preview {previewScale}:1
+            {t('shpStudio.inspector.livePreview', { scale: previewScale })}
           </h3>
           <div className="flex items-center gap-1">
             <button
@@ -259,7 +276,7 @@ export function ContextualInspector({
               type="button"
               disabled={frameCount <= 1}
               onClick={() => setAnimateInPreview((previous) => !previous)}
-              title="Animar no Preview mantendo o canvas principal parado"
+              title={t('shpStudio.inspector.animateTitle')}
               className={`ml-1 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] disabled:opacity-40 ${
                 animateInPreview
                   ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
@@ -267,7 +284,7 @@ export function ContextualInspector({
               }`}
             >
               {animateInPreview ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
-              <span>Animar</span>
+              <span>{t('shpStudio.inspector.animateLabel')}</span>
             </button>
           </div>
         </div>
@@ -282,7 +299,7 @@ export function ContextualInspector({
 
         {/* backdrop selector - section */}
         <div className="mt-2 flex items-center justify-between gap-1">
-          <span className="text-[10px] text-zinc-400">Fundo:</span>
+          <span className="text-[10px] text-zinc-400">{t('shpStudio.inspector.backgroundLabel')}</span>
           <div className="flex flex-wrap gap-1">
             {BACKGROUND_OPTIONS.map((option) => (
               <button
@@ -295,7 +312,7 @@ export function ContextualInspector({
                     : 'bg-zinc-800/80 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {option.label}
+                {t(option.labelKey)}
               </button>
             ))}
           </div>
@@ -304,16 +321,20 @@ export function ContextualInspector({
         {/* faction remap selector - section */}
         <div className="mt-2 border-t border-zinc-800/80 pt-2">
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-[10px] text-zinc-400">Facção / Remap (16..31)</span>
+            <span className="text-[10px] text-zinc-400">
+              {t('shpStudio.inspector.factionRemapLabel')}
+            </span>
           </div>
           <div className="grid grid-cols-5 gap-1">
             {REMAP_PRESETS.map((preset) => {
               const selected = isRemapSelected(preset.rgb);
+              const presetLabelKey = REMAP_PRESET_LABEL_KEYS[preset.id];
+              const presetLabel = presetLabelKey ? t(presetLabelKey) : preset.label;
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  title={preset.label}
+                  title={presetLabel}
                   onClick={() => onRemapChange(preset.rgb)}
                   className={`flex flex-col items-center gap-0.5 rounded border p-1 text-[9px] transition-colors ${
                     selected
@@ -325,7 +346,7 @@ export function ContextualInspector({
                     className="h-2.5 w-full rounded-xs border border-black/40"
                     style={{ backgroundColor: preset.swatchHex }}
                   />
-                  <span className="truncate">{preset.label.split(' ')[0]}</span>
+                  <span className="truncate">{presetLabel.split(' ')[0]}</span>
                 </button>
               );
             })}
@@ -339,24 +360,24 @@ export function ContextualInspector({
           <div className="flex items-center gap-1.5 truncate">
             <Palette className="h-3.5 w-3.5 text-amber-400" />
             <h3 className="truncate text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-              Paleta ({paletteName})
+              {t('shpStudio.inspector.paletteTitle', { name: paletteName })}
             </h3>
           </div>
           <button
             type="button"
             onClick={onLoadPaletteFile}
-            title="Carregar arquivo .pal (Westwood ou JASC-PAL)"
+            title={t('shpStudio.inspector.loadPaletteTitle')}
             className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
           >
             <FolderOpen className="h-3 w-3" />
-            <span>Carregar .pal</span>
+            <span>{t('shpStudio.inspector.loadPaletteLabel')}</span>
           </button>
         </div>
 
         {/* primary and secondary swatch readout - section */}
         <div className="mb-2 flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/90 px-2 py-1 font-mono text-[10px]">
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1" title="Cor Primária (Botão Esquerdo)">
+            <span className="flex items-center gap-1" title={t('shpStudio.inspector.primaryColorTitle')}>
               <span
                 className="inline-block h-3.5 w-3.5 rounded-xs border border-zinc-400"
                 style={{
@@ -368,7 +389,7 @@ export function ContextualInspector({
               />
               <span>P:{primaryColorIndex}</span>
             </span>
-            <span className="flex items-center gap-1" title="Cor Secundária (Botão Direito)">
+            <span className="flex items-center gap-1" title={t('shpStudio.inspector.secondaryColorTitle')}>
               <span
                 className="inline-block h-3.5 w-3.5 rounded-xs border border-zinc-500"
                 style={{
@@ -408,8 +429,10 @@ export function ContextualInspector({
                 type="button"
                 title={
                   isTransparent
-                    ? '#0 — Transparente'
-                    : `#${colorIndex} — ${hex}${isRemapRange ? ' (Remap Facção)' : ''}`
+                    ? t('shpStudio.inspector.paletteIndexTransparent')
+                    : `${t('shpStudio.inspector.paletteIndexTooltip', { index: colorIndex, hex })}${
+                        isRemapRange ? t('shpStudio.inspector.paletteIndexRemapSuffix') : ''
+                      }`
                 }
                 onMouseEnter={() => setHoveredPaletteIndex(colorIndex)}
                 onClick={() => onSelectPrimaryColor(colorIndex)}
@@ -439,8 +462,8 @@ export function ContextualInspector({
         </div>
 
         <div className="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
-          <span>#0: Transparente</span>
-          <span className="text-amber-400/80">#16..#31: Faixa Remap</span>
+          <span>{t('shpStudio.inspector.legendTransparent')}</span>
+          <span className="text-amber-400/80">{t('shpStudio.inspector.legendRemap')}</span>
         </div>
       </section>
 
@@ -465,7 +488,7 @@ export function ContextualInspector({
             )}
             <Sparkles className="h-3.5 w-3.5 text-amber-400" />
             <h3 className="text-[11px] font-semibold tracking-wide text-zinc-200 uppercase">
-              Cameo Studio
+              {t('shpStudio.cameo.title')}
             </h3>
           </div>
           {isCameoDimension && (
@@ -488,7 +511,7 @@ export function ContextualInspector({
                   }
                   className="accent-amber-500"
                 />
-                <span>Bevel Clássico TS</span>
+                <span>{t('shpStudio.cameo.bevel')}</span>
               </label>
               <label className="flex items-center gap-1.5">
                 <input
@@ -499,14 +522,14 @@ export function ContextualInspector({
                   }
                   className="accent-amber-500"
                 />
-                <span>Barra Escura</span>
+                <span>{t('shpStudio.cameo.textBar')}</span>
               </label>
             </div>
 
             {/* cameo label text - field */}
             <div className="flex flex-col gap-1">
               <label className="text-[10px] text-zinc-400">
-                Texto em Caixa Alta (Bitmap 3×5)
+                {t('shpStudio.cameo.labelText')}
               </label>
               <input
                 type="text"
@@ -518,14 +541,14 @@ export function ContextualInspector({
                     labelText: event.target.value.toUpperCase(),
                   }))
                 }
-                placeholder="EX: TITAN"
+                placeholder={t('shpStudio.cameo.labelPlaceholder')}
                 className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 font-mono text-[11px] text-zinc-100 uppercase focus:border-amber-500 focus:outline-none"
               />
             </div>
 
             {/* cameo badge selector - field */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] text-zinc-400">Badge Patente:</span>
+              <span className="text-[10px] text-zinc-400">{t('shpStudio.cameo.badgeLabel')}</span>
               <select
                 value={cameoOptions.badge}
                 onChange={(event) =>
@@ -536,9 +559,9 @@ export function ContextualInspector({
                 }
                 className="rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none"
               >
-                <option value="none">Nenhum</option>
-                <option value="veteran">Veterano</option>
-                <option value="elite">Elite</option>
+                <option value="none">{t('common.none')}</option>
+                <option value="veteran">{t('shpStudio.cameo.badgeVeteran')}</option>
+                <option value="elite">{t('shpStudio.cameo.badgeElite')}</option>
               </select>
             </div>
 
@@ -549,7 +572,7 @@ export function ContextualInspector({
                 onClick={handleApplyCameoTemplate}
                 className="w-full rounded bg-amber-600/90 px-2.5 py-1.5 text-[11px] font-medium text-zinc-950 hover:bg-amber-500"
               >
-                Aplicar Template ao Frame Atual
+                {t('shpStudio.cameo.applyTemplate')}
               </button>
 
               <label className="flex items-center gap-1.5 text-[10px] text-zinc-400">
@@ -559,7 +582,7 @@ export function ContextualInspector({
                   onChange={(event) => setLockRemapOnImport(event.target.checked)}
                   className="accent-amber-500"
                 />
-                <span>Bloquear faixa Remap (16..31) ao quantizar PNG</span>
+                <span>{t('shpStudio.cameo.lockRemapOnImport')}</span>
               </label>
 
               <input
@@ -575,7 +598,7 @@ export function ContextualInspector({
                 className="flex w-full items-center justify-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
               >
                 <ImagePlus className="h-3.5 w-3.5 text-amber-400" />
-                <span>Importar Background (PNG → {width}×{height})</span>
+                <span>{t('shpStudio.cameo.importBackground', { width, height })}</span>
               </button>
             </div>
 

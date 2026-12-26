@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, ListTree, Search, X, XCircle } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useTranslation } from "../../../i18n";
 import type { IniDiagnosticDto, IniSectionDto } from "../../../types/ipc";
 
 /** Props for the 4th-zone right-side INI Outline and Diagnostics Inspector. */
@@ -19,6 +20,7 @@ export function IniOutlineInspector({
   diagnostics,
   onJumpToLine,
 }: IniOutlineInspectorProps) {
+  const { t } = useTranslation();
   const [sectionQuery, setSectionQuery] = useState("");
 
   const filteredSections = useMemo(() => {
@@ -36,7 +38,7 @@ export function IniOutlineInspector({
         <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3">
           <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-zinc-200 uppercase">
             <ListTree className="h-3.5 w-3.5 text-amber-400" />
-            Seções
+            {t("iniEditor.outline.sectionsTitle")}
           </div>
           <span className="font-mono text-[11px] text-zinc-500">
             {filteredSections.length}/{sections.length}
@@ -51,7 +53,7 @@ export function IniOutlineInspector({
               type="text"
               value={sectionQuery}
               onChange={(event) => setSectionQuery(event.target.value)}
-              placeholder="Filtrar [Seção]..."
+              placeholder={t("iniEditor.outline.filterPlaceholder")}
               className="h-7 w-full rounded border border-zinc-800 bg-zinc-900 pr-7 pl-7 text-xs text-zinc-200 placeholder-zinc-500 focus:border-amber-500/60 focus:outline-none"
             />
             {sectionQuery && (
@@ -59,7 +61,7 @@ export function IniOutlineInspector({
                 type="button"
                 onClick={() => setSectionQuery("")}
                 className="absolute right-1.5 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
-                aria-label="Limpar filtro de seções"
+                aria-label={t("iniEditor.outline.clearFilterAria")}
               >
                 <X className="h-3 w-3" />
               </button>
@@ -72,8 +74,8 @@ export function IniOutlineInspector({
           {filteredSections.length === 0 ? (
             <div className="px-3 py-6 text-center text-xs text-zinc-500">
               {sections.length === 0
-                ? "Nenhuma seção [...] encontrada."
-                : "Nenhuma seção corresponde ao filtro."}
+                ? t("iniEditor.outline.emptySections")
+                : t("iniEditor.outline.emptyFilteredSections")}
             </div>
           ) : (
             <ul className="space-y-0.5 px-1.5">
@@ -83,7 +85,11 @@ export function IniOutlineInspector({
                     type="button"
                     onClick={() => onJumpToLine(section.startLine)}
                     className="group flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs transition-colors hover:bg-zinc-900"
-                    title={`Ir para [${section.name}] (linhas ${section.startLine}–${section.endLine})`}
+                    title={t("iniEditor.outline.jumpToSectionTitle", {
+                      name: section.name,
+                      startLine: section.startLine,
+                      endLine: section.endLine,
+                    })}
                   >
                     <span className="truncate font-mono text-amber-300/90 group-hover:text-amber-300">
                       [{section.name}]
@@ -103,7 +109,7 @@ export function IniOutlineInspector({
       <div className="flex max-h-[42%] shrink-0 flex-col border-t border-zinc-800/90 bg-zinc-950">
         <div className="flex h-8 shrink-0 items-center justify-between border-b border-zinc-800/80 bg-zinc-900/60 px-3">
           <span className="text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-            Diagnósticos
+            {t("iniEditor.outline.diagnosticsTitle")}
           </span>
           <span className="font-mono text-[11px] text-zinc-500">{diagnostics.length}</span>
         </div>
@@ -112,7 +118,7 @@ export function IniOutlineInspector({
           {diagnostics.length === 0 ? (
             <div className="flex items-center gap-2 px-3 py-3 text-xs text-emerald-400/90">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              Nenhum problema detectado neste arquivo.
+              {t("iniEditor.outline.noDiagnostics")}
             </div>
           ) : (
             <ul className="divide-y divide-zinc-800/60">

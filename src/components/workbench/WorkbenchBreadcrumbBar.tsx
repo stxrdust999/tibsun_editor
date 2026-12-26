@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { useTranslation } from "../../i18n";
 import { useGameStore } from "../../stores/useGameStore";
 import { useMixStore } from "../../stores/useMixStore";
 import { useModProjectStore } from "../../stores/useModProjectStore";
@@ -29,6 +30,8 @@ function isPathInsideDirectory(
  * Shows clickable nested MIX navigation when an archive is active, or the active workbench tab trail.
  */
 export function WorkbenchBreadcrumbBar() {
+  const { t } = useTranslation();
+
   const navigationStack = useMixStore((state) => state.navigationStack);
   const archives = useMixStore((state) => state.archives);
   const navigateToStackIndex = useMixStore((state) => state.navigateToStackIndex);
@@ -41,6 +44,12 @@ export function WorkbenchBreadcrumbBar() {
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   const isModProjectTab = activeTab?.kind === "mod-project";
+  const resolvedActiveTabTitle =
+    activeTab?.kind === "welcome"
+      ? t("workbench.tabs.welcome")
+      : activeTab?.kind === "mod-project"
+        ? t("workbench.tabs.modProject")
+        : (activeTab?.title ?? t("workbench.tabs.welcome"));
   const hasActiveMix = navigationStack.length > 0 && !isModProjectTab;
   const isNestedMix = navigationStack.length > 1;
   const parentSegment = isNestedMix ? navigationStack[navigationStack.length - 2] : null;
@@ -54,8 +63,8 @@ export function WorkbenchBreadcrumbBar() {
         <button
           type="button"
           onClick={() => navigateToStackIndex(navigationStack.length - 2)}
-          title={`Voltar para ${parentSegment.name}`}
-          aria-label={`Voltar para ${parentSegment.name}`}
+          title={t("workbench.breadcrumb.backTo", { name: parentSegment.name })}
+          aria-label={t("workbench.breadcrumb.backTo", { name: parentSegment.name })}
           className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
         >
           <ArrowLeft className="h-3 w-3" />
@@ -72,7 +81,7 @@ export function WorkbenchBreadcrumbBar() {
                   <BreadcrumbItem>
                     <span className="inline-flex items-center gap-1 truncate text-zinc-500">
                       <FolderOpen className="h-2.5 w-2.5 shrink-0 text-emerald-400/80" />
-                      Pasta do Jogo
+                      {t("workbench.breadcrumb.gameFolder")}
                     </span>
                   </BreadcrumbItem>
                   <BreadcrumbSeparator />
@@ -106,13 +115,13 @@ export function WorkbenchBreadcrumbBar() {
           ) : (
             <>
               <BreadcrumbItem>
-                <span className="text-zinc-500">Workbench</span>
+                <span className="text-zinc-500">{t("workbench.breadcrumb.workbench")}</span>
               </BreadcrumbItem>
               <BreadcrumbSeparator />
               {isModProjectTab && modProject ? (
                 <>
                   <BreadcrumbItem>
-                    <span className="text-zinc-500">Projeto de Mod</span>
+                    <span className="text-zinc-500">{t("workbench.breadcrumb.modProject")}</span>
                   </BreadcrumbItem>
                   <BreadcrumbSeparator />
                   <BreadcrumbItem>
@@ -123,7 +132,7 @@ export function WorkbenchBreadcrumbBar() {
                 </>
               ) : (
                 <BreadcrumbItem>
-                  <BreadcrumbPage>{activeTab?.title ?? "Início"}</BreadcrumbPage>
+                  <BreadcrumbPage>{resolvedActiveTabTitle}</BreadcrumbPage>
                 </BreadcrumbItem>
               )}
             </>

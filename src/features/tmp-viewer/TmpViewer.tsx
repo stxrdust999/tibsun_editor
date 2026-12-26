@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "../../i18n";
 import { openFileDialog, tmpRender } from "../../services/tauri/commands";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
@@ -21,6 +22,7 @@ const DEFAULT_ZOOM = 2;
  * pixel-perfect 2D Canvas viewport with sub-tile selection, and the 4th-zone Contextual Inspector.
  */
 export function TmpViewer({ tmpId }: TmpViewerProps) {
+  const { t } = useTranslation();
   const tmpDocument = useWorkbenchStore((state) => state.tmpDocuments[tmpId]);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
@@ -78,9 +80,13 @@ export function TmpViewer({ tmpId }: TmpViewerProps) {
         const message = String(error);
         setRenderError(message);
         setIsRendering(false);
-        addLog("error", "TMP", `Erro ao renderizar "${tmpDocument.name}": ${message}`);
+        addLog(
+          "error",
+          "TMP",
+          t("tmpViewer.logs.renderError", { name: tmpDocument.name, message }),
+        );
       });
-  }, [activePaletteId, addLog, includeExtra, showZ, tmpDocument, tmpId]);
+  }, [activePaletteId, addLog, includeExtra, showZ, t, tmpDocument, tmpId]);
 
   /** Registers viewer keyboard shortcuts (`0` reset, `E` ExtraData, `Z` Z-Buffer, `G` Grid). */
   useEffect(() => {
@@ -127,16 +133,16 @@ export function TmpViewer({ tmpId }: TmpViewerProps) {
 
   const handleLoadPaletteFromDisk = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
-      title: "Carregar Paleta Isométrica (.pal)",
-      filters: [{ name: "Paleta Westwood / JASC", extensions: ["pal"] }],
+      title: t("tmpViewer.dialogs.loadPaletteTitle"),
+      filters: [{ name: t("tmpViewer.dialogs.paletteFilterName"), extensions: ["pal"] }],
     });
     if (typeof selected === "string") await loadPaletteFile(selected);
-  }, [loadPaletteFile]);
+  }, [loadPaletteFile, t]);
 
   if (!tmpDocument) {
     return (
       <div className="flex flex-1 items-center justify-center bg-zinc-950 text-sm text-zinc-400">
-        Documento TMP #{tmpId} não encontrado na sessão atual.
+        {t("tmpViewer.notFound", { tmpId })}
       </div>
     );
   }

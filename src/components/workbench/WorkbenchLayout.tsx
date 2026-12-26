@@ -9,9 +9,12 @@ import { IniEditor } from "../../features/ini-editor/IniEditor";
 import { DualExplorerView } from "../../features/mix-explorer/components/DualExplorerView";
 import { MixExplorer } from "../../features/mix-explorer/MixExplorer";
 import { ModProjectView } from "../../features/mod-project/ModProjectView";
+import { SettingsModal } from "../../features/settings/SettingsModal";
+import { useSettingsStore } from "../../features/settings/useSettingsStore";
 import { ShpStudio } from "../../features/shp-studio/ShpStudio";
 import { TmpViewer } from "../../features/tmp-viewer/TmpViewer";
 import { VxlStudio } from "../../features/vxl-studio/VxlStudio";
+import { useTranslation } from "../../i18n";
 import { useGameStore } from "../../stores/useGameStore";
 import { useModProjectStore } from "../../stores/useModProjectStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
@@ -42,6 +45,8 @@ async function waitForTabSaveHandler(tabId: string, maxFrames = 20): Promise<boo
  * or `WelcomeView`), collapsible bottom diagnostics panel, Status Bar, and `Ctrl+P` Quick Open modal.
  */
 export function WorkbenchLayout() {
+  const { t } = useTranslation();
+
   const tabs = useWorkbenchStore((state) => state.tabs);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
   const sidebarVisible = useWorkbenchStore((state) => state.sidebarVisible);
@@ -117,10 +122,16 @@ export function WorkbenchLayout() {
     };
   }, []);
 
-  /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`). */
+  /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`, `Ctrl+,`). */
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
+
+      if (event.key === ",") {
+        event.preventDefault();
+        useSettingsStore.getState().openSettingsModal();
+        return;
+      }
 
       const lowerKey = event.key.toLowerCase();
       if (lowerKey === "p") {
@@ -246,7 +257,7 @@ export function WorkbenchLayout() {
             <div
               role="separator"
               aria-orientation="vertical"
-              aria-label="Redimensionar MIX Explorer"
+              aria-label={t("workbench.layout.resizeExplorerAria")}
               onMouseDown={handleStartSidebarResize}
               className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-amber-500/60"
             />
@@ -291,14 +302,17 @@ export function WorkbenchLayout() {
       {/* quick open modal - component */}
       <QuickOpenModal />
 
+      {/* global settings modal - component */}
+      <SettingsModal />
+
       {/* unsaved changes exit guard - component */}
       <UnsavedChangesModal
         isOpen={showExitConfirmModal}
-        title="Salvar alterações antes de sair?"
-        description="Existem abas com alterações não salvas. Deseja salvá-las antes de encerrar o TibSun Editor?"
+        title={t("workbench.layout.exitTitle")}
+        description={t("workbench.layout.exitDescription")}
         itemNames={dirtyTabs.map((tab) => tab.title)}
-        confirmSaveLabel="Salvar tudo e sair"
-        discardLabel="Descartar e sair"
+        confirmSaveLabel={t("workbench.layout.saveAllAndExit")}
+        discardLabel={t("workbench.layout.discardAndExit")}
         isSaving={isSavingBeforeExit}
         onSave={() => void handleSaveAllAndExit()}
         onDiscard={() => void handleDiscardAllAndExit()}

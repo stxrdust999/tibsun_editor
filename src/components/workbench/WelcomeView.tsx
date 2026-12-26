@@ -13,6 +13,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import {
   iniOpenFile,
   openFileDialog,
@@ -33,6 +34,8 @@ import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
  * creating Cameos or sprites, importing PNG sequences, and loading palettes.
  */
 export function WelcomeView() {
+  const { t } = useTranslation();
+
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
   const openIniTab = useWorkbenchStore((state) => state.openIniTab);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
@@ -48,19 +51,19 @@ export function WelcomeView() {
   const handleOpenMix = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo MIX",
+        title: t("workbench.activityBar.dialogs.openMixTitle"),
         filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
       });
       if (typeof selected === "string") await openMixFile(selected);
     } catch (error) {
-      addLog("error", "MIX", `Erro ao abrir arquivo MIX: ${String(error)}`);
+      addLog("error", "MIX", t("workbench.welcome.logs.mixOpenError", { error: String(error) }));
     }
   };
 
   const handleOpenShp = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo SHP",
+        title: t("workbench.activityBar.dialogs.openShpTitle"),
         filters: [{ name: "Tiberian Sun SHP", extensions: ["shp"] }],
       });
       if (typeof selected !== "string") return;
@@ -68,14 +71,18 @@ export function WelcomeView() {
       await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
       openShpTab(shpInfo);
     } catch (error) {
-      addLog("error", "SHP", `Erro ao abrir arquivo SHP: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.activityBar.logs.shpOpenError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenIni = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo INI",
+        title: t("workbench.activityBar.dialogs.openIniTitle"),
         filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
       });
       if (typeof selected !== "string") return;
@@ -84,10 +91,17 @@ export function WelcomeView() {
       addLog(
         "success",
         "INI",
-        `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+        t("workbench.activityBar.logs.iniOpened", {
+          name: iniInfo.name,
+          sections: iniInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "INI", `Erro ao abrir arquivo INI: ${String(error)}`);
+      addLog(
+        "error",
+        "INI",
+        t("workbench.activityBar.logs.iniOpenError", { error: String(error) }),
+      );
     }
   };
 
@@ -95,9 +109,13 @@ export function WelcomeView() {
     try {
       const shpInfo = await shpCreateNew("cameo.shp", 60, 48, 1);
       openShpTab(shpInfo, { initialDirty: true });
-      addLog("success", "SHP", "Novo Cameo 60×48 criado.");
+      addLog("success", "SHP", t("workbench.welcome.logs.cameoCreated"));
     } catch (error) {
-      addLog("error", "SHP", `Erro ao criar Cameo: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.welcome.logs.cameoCreateError", { error: String(error) }),
+      );
     }
   };
 
@@ -105,23 +123,29 @@ export function WelcomeView() {
     try {
       const shpInfo = await shpCreateNew("unidade.shp", 48, 48, 8);
       openShpTab(shpInfo, { initialDirty: true });
-      addLog("success", "SHP", "Novo sprite 48×48 (8 frames) criado.");
+      addLog("success", "SHP", t("workbench.welcome.logs.spriteCreated"));
     } catch (error) {
-      addLog("error", "SHP", `Erro ao criar sprite: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.welcome.logs.spriteCreateError", { error: String(error) }),
+      );
     }
   };
 
   const handleImportPng = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "SHP", "Carregue uma paleta antes de importar PNGs.");
+      addLog("warning", "SHP", t("workbench.welcome.logs.loadPaletteBeforePng"));
       return;
     }
 
     try {
       const selected = await openFileDialog({
-        title: "Importar PNGs para SHP",
+        title: t("workbench.activityBar.dialogs.importPngTitle"),
         multiple: true,
-        filters: [{ name: "Imagens PNG", extensions: ["png"] }],
+        filters: [
+          { name: t("workbench.activityBar.dialogs.pngFilterName"), extensions: ["png"] },
+        ],
       });
       if (!selected) return;
 
@@ -131,41 +155,55 @@ export function WelcomeView() {
       const shpInfo = await shpImportPng(filePaths, activePaletteId, "floyd-steinberg", true);
       openShpTab(shpInfo, { initialDirty: true });
     } catch (error) {
-      addLog("error", "SHP", `Erro ao importar PNGs: ${String(error)}`);
+      addLog(
+        "error",
+        "SHP",
+        t("workbench.welcome.logs.pngImportError", { error: String(error) }),
+      );
     }
   };
 
   const handleLoadPalette = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Carregar paleta (.pal)",
-        filters: [{ name: "Paletas Westwood / JASC", extensions: ["pal"] }],
+        title: t("workbench.statusBar.dialogs.loadPaletteTitle"),
+        filters: [
+          { name: t("workbench.statusBar.dialogs.paletteFilterName"), extensions: ["pal"] },
+        ],
       });
       if (typeof selected === "string") await loadPaletteFile(selected);
     } catch (error) {
-      addLog("error", "Paleta", `Erro ao carregar paleta: ${String(error)}`);
+      addLog(
+        "error",
+        "PAL",
+        t("workbench.welcome.logs.paletteLoadError", { error: String(error) }),
+      );
     }
   };
 
   const handleCreateVxl = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "VXL", "Carregue uma paleta antes de criar um modelo VXL.");
+      addLog("warning", "VXL", t("workbench.activityBar.logs.loadPaletteBeforeVxl"));
       return;
     }
 
     try {
       const vxlInfo = await vxlCreateNew("unidade_3d.vxl", 24, 24, 16, activePaletteId);
       openVxlTab(vxlInfo, { initialDirty: true });
-      addLog("success", "VXL", `Novo VXL "${vxlInfo.name}" criado (24×24×16).`);
+      addLog("success", "VXL", t("workbench.welcome.logs.vxlCreated", { name: vxlInfo.name }));
     } catch (error) {
-      addLog("error", "VXL", `Erro ao criar VXL: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.welcome.logs.vxlCreateError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenVxl = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo VXL",
+        title: t("workbench.welcome.dialogs.openVxlTitle"),
         filters: [{ name: "Tiberian Sun VXL", extensions: ["vxl"] }],
       });
       if (typeof selected !== "string") return;
@@ -175,23 +213,35 @@ export function WelcomeView() {
       addLog(
         "success",
         "VXL",
-        `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)).`,
+        t("workbench.activityBar.logs.vxlOpened", {
+          name: vxlInfo.name,
+          sections: vxlInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "VXL", `Erro ao abrir arquivo VXL: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.activityBar.logs.vxlOpenError", { error: String(error) }),
+      );
     }
   };
 
   const handleImportExternalVxl = async () => {
     if (activePaletteId === null) {
-      addLog("warning", "VXL", "Carregue uma paleta antes de importar modelos .vox/.obj.");
+      addLog("warning", "VXL", t("workbench.activityBar.logs.loadPaletteBeforeImportVxl"));
       return;
     }
 
     try {
       const selected = await openFileDialog({
-        title: "Importar MagicaVoxel (.vox) ou Wavefront (.obj)",
-        filters: [{ name: "Modelos 3D (.vox / .obj)", extensions: ["vox", "obj"] }],
+        title: t("workbench.activityBar.dialogs.importExternalVxlTitle"),
+        filters: [
+          {
+            name: t("workbench.activityBar.dialogs.externalVxlFilterName"),
+            extensions: ["vox", "obj"],
+          },
+        ],
       });
       if (typeof selected !== "string") return;
       const vxlInfo = await vxlImportExternal(selected, activePaletteId, 48);
@@ -199,17 +249,24 @@ export function WelcomeView() {
       addLog(
         "success",
         "VXL",
-        `Modelo "${vxlInfo.name}" importado (${vxlInfo.sections.length} seção(ões)).`,
+        t("workbench.activityBar.logs.vxlImported", {
+          name: vxlInfo.name,
+          sections: vxlInfo.sections.length,
+        }),
       );
     } catch (error) {
-      addLog("error", "VXL", `Erro ao importar .vox/.obj: ${String(error)}`);
+      addLog(
+        "error",
+        "VXL",
+        t("workbench.welcome.logs.vxlImportError", { error: String(error) }),
+      );
     }
   };
 
   const handleOpenTmp = async () => {
     try {
       const selected = await openFileDialog({
-        title: "Abrir arquivo TMP",
+        title: t("workbench.welcome.dialogs.openTmpTitle"),
         filters: [{ name: "Tiberian Sun TMP", extensions: ["tmp", "tem", "sno"] }],
       });
       if (typeof selected !== "string") return;
@@ -219,10 +276,19 @@ export function WelcomeView() {
       addLog(
         "success",
         "TMP",
-        `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+        t("workbench.activityBar.logs.tmpOpened", {
+          name: tmpInfo.name,
+          blocksX: tmpInfo.blocksX,
+          blocksY: tmpInfo.blocksY,
+          tiles: tmpInfo.tileCount,
+        }),
       );
     } catch (error) {
-      addLog("error", "TMP", `Erro ao abrir arquivo TMP: ${String(error)}`);
+      addLog(
+        "error",
+        "TMP",
+        t("workbench.activityBar.logs.tmpOpenError", { error: String(error) }),
+      );
     }
   };
 
@@ -238,10 +304,7 @@ export function WelcomeView() {
             <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
               TibSun Editor
             </h1>
-            <p className="text-xs text-zinc-400">
-              Workbench nativo para assets MIX, SHP, VXL/HVA, TMP, INI e Paletas de Command &amp;
-              Conquer: Tiberian Sun / Firestorm
-            </p>
+            <p className="text-xs text-zinc-400">{t("workbench.welcome.subtitle")}</p>
           </div>
         </div>
 
@@ -254,9 +317,11 @@ export function WelcomeView() {
           >
             <FolderArchive className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Abrir Arquivo .mix</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.openMixTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Navegue por arquivos MIX criptografados, aninhados e extraia ou empacote pastas.
+                {t("workbench.welcome.cards.openMixDesc")}
               </p>
             </div>
           </button>
@@ -268,9 +333,11 @@ export function WelcomeView() {
           >
             <FileImage className="mt-0.5 h-5 w-5 shrink-0 text-sky-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Abrir Sprite .shp</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.openShpTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Edite frames pixel-a-pixel com Live Preview 1:1/2:1, sombras pareadas e remap.
+                {t("workbench.welcome.cards.openShpDesc")}
               </p>
             </div>
           </button>
@@ -282,9 +349,11 @@ export function WelcomeView() {
           >
             <FileCode2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Abrir Config .ini</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.openIniTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Edite rules.ini e art.ini com validação cruzada VFS, Frame Budget e Ctrl+Click.
+                {t("workbench.welcome.cards.openIniDesc")}
               </p>
             </div>
           </button>
@@ -296,9 +365,11 @@ export function WelcomeView() {
           >
             <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Novo Cameo (60×48)</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.newCameoTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Inicie um ícone de sidebar já configurado para o Cameo Studio com bevel e texto.
+                {t("workbench.welcome.cards.newCameoDesc")}
               </p>
             </div>
           </button>
@@ -310,9 +381,11 @@ export function WelcomeView() {
           >
             <FilePlus2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Novo Sprite (48×48)</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.newSpriteTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Crie um SHP em branco com 8 frames para unidades, efeitos ou projéteis.
+                {t("workbench.welcome.cards.newSpriteDesc")}
               </p>
             </div>
           </button>
@@ -324,9 +397,11 @@ export function WelcomeView() {
           >
             <ImagePlus className="mt-0.5 h-5 w-5 shrink-0 text-violet-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Importar PNGs → .shp</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.importPngTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Quantize sequências PNG para a paleta ativa preservando transparência e remap.
+                {t("workbench.welcome.cards.importPngDesc")}
               </p>
             </div>
           </button>
@@ -338,9 +413,11 @@ export function WelcomeView() {
           >
             <Boxes className="mt-0.5 h-5 w-5 shrink-0 text-violet-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Novo VXL (3D)</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.newVxlTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Construa unidades 3D bloco a bloco sobre fundação grid com simetria e normais TS.
+                {t("workbench.welcome.cards.newVxlDesc")}
               </p>
             </div>
           </button>
@@ -352,9 +429,11 @@ export function WelcomeView() {
           >
             <Box className="mt-0.5 h-5 w-5 shrink-0 text-violet-300" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Abrir .vxl</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.openVxlTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Inspecione e edite modelos voxel 3D com animações .hva e remap de facção ao vivo.
+                {t("workbench.welcome.cards.openVxlDesc")}
               </p>
             </div>
           </button>
@@ -366,9 +445,11 @@ export function WelcomeView() {
           >
             <Upload className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Importar .vox / .obj</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.importVxlTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Converta modelos MagicaVoxel (.vox) ou malhas .obj para VXL quantizado no TS.
+                {t("workbench.welcome.cards.importVxlDesc")}
               </p>
             </div>
           </button>
@@ -380,9 +461,11 @@ export function WelcomeView() {
           >
             <Map className="mt-0.5 h-5 w-5 shrink-0 text-teal-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Abrir .tmp</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.openTmpTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Visualize tiles isométricos 48×24 com ExtraData, Z-Buffer e cores de radar.
+                {t("workbench.welcome.cards.openTmpDesc")}
               </p>
             </div>
           </button>
@@ -394,9 +477,11 @@ export function WelcomeView() {
           >
             <Palette className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
             <div>
-              <div className="text-sm font-medium text-zinc-100">Carregar Paleta .pal</div>
+              <div className="text-sm font-medium text-zinc-100">
+                {t("workbench.welcome.cards.loadPaletteTitle")}
+              </div>
               <p className="mt-0.5 text-xs text-zinc-400">
-                Suporte a paletas Westwood 768B (unittem, isotem, cameo) e JASC-PAL.
+                {t("workbench.welcome.cards.loadPaletteDesc")}
               </p>
             </div>
           </button>
@@ -410,18 +495,18 @@ export function WelcomeView() {
             className="flex items-center gap-1.5 text-zinc-300 hover:text-amber-400"
           >
             <Search className="h-3.5 w-3.5" />
-            <span>Busca Rápida nos MIXs abertos</span>
+            <span>{t("workbench.welcome.quickOpenAction")}</span>
             <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px]">Ctrl+P</kbd>
           </button>
 
           <div className="flex items-center gap-4 text-[11px] text-zinc-500">
             <span>
               <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-zinc-300">Ctrl+B</kbd>{" "}
-              Explorer
+              {t("workbench.welcome.shortcutExplorer")}
             </span>
             <span>
               <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-zinc-300">Ctrl+J</kbd>{" "}
-              Logs
+              {t("workbench.welcome.shortcutLogs")}
             </span>
           </div>
         </div>

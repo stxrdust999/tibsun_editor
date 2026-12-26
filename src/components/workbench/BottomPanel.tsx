@@ -9,6 +9,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import { useDiagnosticsStore } from "../../stores/useDiagnosticsStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type {
@@ -30,7 +31,7 @@ interface SeverityGroup {
 function LogLevelIcon({ level }: { level: WorkbenchLogLevel }) {
   if (level === "error") return <XCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />;
   if (level === "warning")
-    return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
+    return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-yellow-400" />;
   if (level === "success")
     return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
   return <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
@@ -40,7 +41,7 @@ function LogLevelIcon({ level }: { level: WorkbenchLogLevel }) {
 function DiagnosticSeverityIcon({ severity }: { severity: IniDiagnosticSeverity }) {
   if (severity === "error") return <XCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />;
   if (severity === "warning")
-    return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
+    return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-yellow-400" />;
   return <Info className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
 }
 
@@ -49,6 +50,8 @@ function DiagnosticSeverityIcon({ severity }: { severity: IniDiagnosticSeverity 
  * and cross-file INI validation diagnostics grouped by severity with click-to-jump support.
  */
 export function BottomPanel() {
+  const { t } = useTranslation();
+
   const bottomPanelOpen = useWorkbenchStore((state) => state.bottomPanelOpen);
   const setBottomPanelOpen = useWorkbenchStore((state) => state.setBottomPanelOpen);
   const logs = useWorkbenchStore((state) => state.logs);
@@ -71,26 +74,26 @@ export function BottomPanel() {
     const groups: SeverityGroup[] = [
       {
         severity: "error",
-        label: "Erros",
+        label: t("workbench.bottomPanel.severityErrors"),
         badgeClass: "bg-red-500/15 text-red-300 border-red-500/30",
         items: errors,
       },
       {
         severity: "warning",
-        label: "Avisos",
-        badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+        label: t("workbench.bottomPanel.severityWarnings"),
+        badgeClass: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
         items: warnings,
       },
       {
         severity: "info",
-        label: "Informações",
+        label: t("workbench.bottomPanel.severityInfos"),
         badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
         items: infos,
       },
     ];
 
     return groups.filter((group) => group.items.length > 0);
-  }, [diagnostics]);
+  }, [diagnostics, t]);
 
   if (!bottomPanelOpen) return null;
 
@@ -113,7 +116,7 @@ export function BottomPanel() {
 
   return (
     <section
-      aria-label="Painel de Logs e Problemas"
+      aria-label={t("workbench.bottomPanel.ariaLabel")}
       className="flex h-full flex-col border-t border-zinc-800/90 bg-zinc-950"
     >
       {/* header - section */}
@@ -128,7 +131,7 @@ export function BottomPanel() {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <span>Problemas ({diagnostics.length})</span>
+            <span>{t("workbench.bottomPanel.problemsTab", { count: diagnostics.length })}</span>
             {isValidating && <Loader2 className="h-3 w-3 animate-spin text-amber-400" />}
           </button>
 
@@ -141,7 +144,7 @@ export function BottomPanel() {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            Logs ({logs.length})
+            {t("workbench.bottomPanel.logsTab", { count: logs.length })}
           </button>
         </div>
 
@@ -151,7 +154,7 @@ export function BottomPanel() {
             <button
               type="button"
               onClick={clearLogs}
-              title="Limpar logs"
+              title={t("workbench.bottomPanel.clearLogsTooltip")}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -162,7 +165,7 @@ export function BottomPanel() {
           <button
             type="button"
             onClick={() => setBottomPanelOpen(false)}
-            title="Fechar painel (Ctrl+J)"
+            title={t("workbench.bottomPanel.closePanelTooltip")}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
             <X className="h-3.5 w-3.5" />
@@ -175,7 +178,7 @@ export function BottomPanel() {
         {activeTab === "problems" ? (
           severityGroups.length === 0 ? (
             <p className="py-4 text-center text-zinc-500">
-              Nenhum problema de validação INI encontrado.
+              {t("workbench.bottomPanel.noProblems")}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -223,7 +226,7 @@ export function BottomPanel() {
           )
         ) : logs.length === 0 ? (
           <p className="py-4 text-center text-zinc-500">
-            Nenhum log registrado nesta sessão.
+            {t("workbench.bottomPanel.noLogs")}
           </p>
         ) : (
           <ul className="space-y-1">

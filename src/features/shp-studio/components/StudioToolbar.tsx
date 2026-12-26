@@ -19,6 +19,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from '../../../i18n';
+import type { TranslationKey } from '../../../i18n';
 import type { DrawingTool, ShpCompressionMode } from '../utils/pixelTools';
 
 /** Props for the top SHP Studio editing and viewport toolbar. */
@@ -53,18 +55,18 @@ export interface StudioToolbarProps {
 
 interface ToolButtonDefinition {
   id: DrawingTool;
-  label: string;
+  labelKey: TranslationKey;
   shortcut: string;
   icon: ReactNode;
 }
 
 const TOOL_BUTTONS: readonly ToolButtonDefinition[] = [
-  { id: 'pencil', label: 'Lápis', shortcut: 'B', icon: <Pencil className="h-3.5 w-3.5" /> },
-  { id: 'eraser', label: 'Borracha (Índice 0)', shortcut: 'E', icon: <Eraser className="h-3.5 w-3.5" /> },
-  { id: 'fill', label: 'Balde (Flood Fill)', shortcut: 'G', icon: <PaintBucket className="h-3.5 w-3.5" /> },
-  { id: 'eyedropper', label: 'Conta-gotas', shortcut: 'I', icon: <Pipette className="h-3.5 w-3.5" /> },
-  { id: 'line', label: 'Linha', shortcut: 'L', icon: <Minus className="h-3.5 w-3.5 -rotate-45" /> },
-  { id: 'rectangle', label: 'Retângulo', shortcut: 'R', icon: <Square className="h-3.5 w-3.5" /> },
+  { id: 'pencil', labelKey: 'shpStudio.tools.pencil', shortcut: 'B', icon: <Pencil className="h-3.5 w-3.5" /> },
+  { id: 'eraser', labelKey: 'shpStudio.tools.eraser', shortcut: 'E', icon: <Eraser className="h-3.5 w-3.5" /> },
+  { id: 'fill', labelKey: 'shpStudio.tools.fill', shortcut: 'G', icon: <PaintBucket className="h-3.5 w-3.5" /> },
+  { id: 'eyedropper', labelKey: 'shpStudio.tools.eyedropper', shortcut: 'I', icon: <Pipette className="h-3.5 w-3.5" /> },
+  { id: 'line', labelKey: 'shpStudio.tools.line', shortcut: 'L', icon: <Minus className="h-3.5 w-3.5 -rotate-45" /> },
+  { id: 'rectangle', labelKey: 'shpStudio.tools.rectangle', shortcut: 'R', icon: <Square className="h-3.5 w-3.5" /> },
 ];
 
 /**
@@ -99,6 +101,8 @@ export function StudioToolbar({
   onToggleOnionSkin,
   onTogglePairedShadow,
 }: StudioToolbarProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/95 px-2.5 py-1.5 text-xs text-zinc-200 select-none">
       {/* drawing tools - section */}
@@ -110,7 +114,7 @@ export function StudioToolbar({
               <button
                 key={toolDefinition.id}
                 type="button"
-                title={`${toolDefinition.label} (${toolDefinition.shortcut})`}
+                title={`${t(toolDefinition.labelKey)} (${toolDefinition.shortcut})`}
                 onClick={() => onSelectTool(toolDefinition.id)}
                 className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
                   isActive
@@ -129,7 +133,7 @@ export function StudioToolbar({
         {/* frame transforms and history - section */}
         <button
           type="button"
-          title="Espelhar Horizontal"
+          title={t('shpStudio.toolbar.mirrorHorizontal')}
           onClick={onMirrorHorizontal}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
         >
@@ -137,7 +141,7 @@ export function StudioToolbar({
         </button>
         <button
           type="button"
-          title="Espelhar Vertical"
+          title={t('shpStudio.toolbar.mirrorVertical')}
           onClick={onMirrorVertical}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
         >
@@ -145,7 +149,7 @@ export function StudioToolbar({
         </button>
         <button
           type="button"
-          title="Desfazer (Ctrl+Z)"
+          title={t('shpStudio.toolbar.undo')}
           disabled={!canUndo}
           onClick={onUndo}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-35 disabled:hover:bg-transparent"
@@ -154,7 +158,7 @@ export function StudioToolbar({
         </button>
         <button
           type="button"
-          title="Refazer (Ctrl+Y)"
+          title={t('shpStudio.toolbar.redo')}
           disabled={!canRedo}
           onClick={onRedo}
           className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-35 disabled:hover:bg-transparent"
@@ -168,7 +172,7 @@ export function StudioToolbar({
         <div className="flex items-center gap-0.5 rounded border border-zinc-800 bg-zinc-950 px-1 py-0.5">
           <button
             type="button"
-            title="Diminuir Zoom"
+            title={t('shpStudio.toolbar.zoomOut')}
             onClick={onZoomOut}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
@@ -176,7 +180,7 @@ export function StudioToolbar({
           </button>
           <button
             type="button"
-            title="Resetar Zoom"
+            title={t('shpStudio.toolbar.zoomReset')}
             onClick={onZoomReset}
             className="min-w-[46px] rounded px-1 py-0.5 text-center font-mono text-[11px] text-zinc-200 hover:bg-zinc-800"
           >
@@ -184,7 +188,7 @@ export function StudioToolbar({
           </button>
           <button
             type="button"
-            title="Aumentar Zoom"
+            title={t('shpStudio.toolbar.zoomIn')}
             onClick={onZoomIn}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
@@ -194,7 +198,7 @@ export function StudioToolbar({
 
         <button
           type="button"
-          title="Grid de Pixels (auto-ativo ≥ 400%)"
+          title={t('shpStudio.toolbar.gridTitle')}
           onClick={onToggleGrid}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             showGrid
@@ -203,12 +207,12 @@ export function StudioToolbar({
           }`}
         >
           <Grid3X3 className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Grid</span>
+          <span className="hidden xl:inline">{t('shpStudio.toolbar.gridLabel')}</span>
         </button>
 
         <button
           type="button"
-          title="Onion Skin (frame anterior translúcido)"
+          title={t('shpStudio.toolbar.onionSkinTitle')}
           onClick={onToggleOnionSkin}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors ${
             onionSkin
@@ -217,12 +221,12 @@ export function StudioToolbar({
           }`}
         >
           <Ghost className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Onion</span>
+          <span className="hidden xl:inline">{t('shpStudio.toolbar.onionSkinLabel')}</span>
         </button>
 
         <button
           type="button"
-          title="Overlay Sombra Pareada (frame + N/2)"
+          title={t('shpStudio.toolbar.pairedShadowTitle')}
           disabled={!hasPairedShadows}
           onClick={onTogglePairedShadow}
           className={`flex items-center gap-1 rounded px-2 py-1 transition-colors disabled:opacity-35 ${
@@ -232,14 +236,14 @@ export function StudioToolbar({
           }`}
         >
           <Layers className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Sombra</span>
+          <span className="hidden xl:inline">{t('shpStudio.toolbar.pairedShadowLabel')}</span>
         </button>
       </div>
 
       {/* file actions - section */}
       <div className="flex items-center gap-1.5">
         <select
-          aria-label="Compressão SHP"
+          aria-label={t('shpStudio.toolbar.compressionAria')}
           value={compression}
           onChange={(event) => onCompressionChange(event.target.value as ShpCompressionMode)}
           className="rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-200 focus:border-amber-500 focus:outline-none"
@@ -251,44 +255,44 @@ export function StudioToolbar({
 
         <button
           type="button"
-          title="Salvar SHP (Ctrl+S)"
+          title={t('shpStudio.toolbar.saveTitle')}
           disabled={isSaving}
           onClick={onSave}
           className="flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 font-medium text-zinc-950 hover:bg-amber-500 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
-          <span>{isSaving ? 'Salvando...' : 'Salvar .shp'}</span>
+          <span>{isSaving ? t('common.saving') : t('shpStudio.toolbar.saveLabel')}</span>
         </button>
 
         <button
           type="button"
-          title="Salvar SHP como novo arquivo em disco (Ctrl+Shift+S)"
+          title={t('shpStudio.toolbar.saveAsTitle')}
           disabled={isSaving}
           onClick={onSaveAs}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5 text-amber-400" />
-          <span className="hidden lg:inline">Salvar Como...</span>
+          <span className="hidden lg:inline">{t('common.saveAs')}</span>
         </button>
 
         <button
           type="button"
-          title="Importar PNGs como novo SHP"
+          title={t('shpStudio.toolbar.importPngTitle')}
           onClick={onImportPng}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
         >
           <FolderInput className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">Importar PNG</span>
+          <span className="hidden lg:inline">{t('shpStudio.toolbar.importPngLabel')}</span>
         </button>
 
         <button
           type="button"
-          title="Exportar frames como PNGs"
+          title={t('shpStudio.toolbar.exportPngTitle')}
           onClick={onExportPng}
           className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
         >
           <Download className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">Exportar PNGs</span>
+          <span className="hidden lg:inline">{t('shpStudio.toolbar.exportPngLabel')}</span>
         </button>
       </div>
     </div>

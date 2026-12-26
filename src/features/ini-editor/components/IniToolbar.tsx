@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import { useTranslation } from "../../../i18n";
 
 /** Props for the top INI editor toolbar. */
 export interface IniToolbarProps {
@@ -40,6 +41,8 @@ export function IniToolbar({
   onSaveAs,
   onValidateNow,
 }: IniToolbarProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-zinc-800/90 bg-zinc-900/90 px-3">
       {/* file identity - section */}
@@ -51,7 +54,7 @@ export function IniToolbar({
         {isDirty && (
           <span
             className="text-sm leading-none font-bold text-amber-400"
-            title="Alterações não salvas"
+            title={t("iniEditor.toolbar.unsavedChanges")}
           >
             •
           </span>
@@ -71,7 +74,7 @@ export function IniToolbar({
         {/* ctrl+click hint - component */}
         <span className="hidden items-center gap-1 rounded border border-zinc-800 bg-zinc-950/70 px-2 py-0.5 text-[11px] text-zinc-400 xl:inline-flex">
           <MousePointerClick className="h-3 w-3 text-amber-400/80" />
-          Ctrl+Click em Image/Cameo para abrir asset
+          {t("iniEditor.toolbar.ctrlClickHint")}
         </span>
 
         {/* diagnostic counts - section */}
@@ -79,7 +82,7 @@ export function IniToolbar({
           {errorCount === 0 && warningCount === 0 ? (
             <span className="inline-flex items-center gap-1 text-emerald-400">
               <CheckCircle2 className="h-3.5 w-3.5" />
-              Sem erros
+              {t("iniEditor.toolbar.noErrors")}
             </span>
           ) : (
             <>
@@ -87,7 +90,7 @@ export function IniToolbar({
                 className={`inline-flex items-center gap-1 font-medium ${
                   errorCount > 0 ? "text-red-400" : "text-zinc-500"
                 }`}
-                title="Erros de validação"
+                title={t("iniEditor.toolbar.validationErrors")}
               >
                 <XCircle className="h-3.5 w-3.5" />
                 {errorCount}
@@ -97,7 +100,7 @@ export function IniToolbar({
                 className={`inline-flex items-center gap-1 font-medium ${
                   warningCount > 0 ? "text-amber-400" : "text-zinc-500"
                 }`}
-                title="Avisos de validação"
+                title={t("iniEditor.toolbar.validationWarnings")}
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {warningCount}
@@ -112,14 +115,14 @@ export function IniToolbar({
           onClick={onValidateNow}
           disabled={isValidating}
           className="inline-flex h-7 items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
-          title="Executar validação cruzada de referências e Frame Budget"
+          title={t("iniEditor.toolbar.validateNowTitle")}
         >
           {isValidating ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
           ) : (
             <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
           )}
-          Validar agora
+          {t("iniEditor.toolbar.validateNow")}
         </button>
 
         {/* save ini - action */}
@@ -132,14 +135,14 @@ export function IniToolbar({
               ? "border-amber-500/70 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
               : "border-zinc-700/80 bg-zinc-800/80 text-zinc-200 hover:border-zinc-600 hover:bg-zinc-800"
           }`}
-          title="Salvar arquivo INI (Ctrl+S)"
+          title={t("iniEditor.toolbar.saveIniTitle")}
         >
           {isSaving ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
             <Save className="h-3.5 w-3.5" />
           )}
-          Salvar .ini
+          {t("iniEditor.toolbar.saveIni")}
         </button>
 
         {/* save ini as - action */}
@@ -148,10 +151,10 @@ export function IniToolbar({
           onClick={onSaveAs}
           disabled={isSaving}
           className="inline-flex h-7 items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-800/80 px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-600 hover:bg-zinc-800 disabled:opacity-50"
-          title="Salvar arquivo INI como novo arquivo em disco (Ctrl+Shift+S)"
+          title={t("iniEditor.toolbar.saveIniAsTitle")}
         >
           <Save className="h-3.5 w-3.5 text-amber-400" />
-          <span className="hidden lg:inline">Salvar Como...</span>
+          <span className="hidden lg:inline">{t("common.saveAs")}</span>
         </button>
       </div>
     </div>

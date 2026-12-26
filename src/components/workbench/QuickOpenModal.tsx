@@ -10,6 +10,7 @@ import {
   Palette,
   Search,
 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 import {
   iniOpenFromMix,
   shpOpenFromMix,
@@ -83,6 +84,8 @@ function EntryKindIcon({ kind }: { kind: MixEntryKind }) {
  * Opening a `.shp` launches a ShpStudio tab, `.pal` activates the palette, and `.mix` drills into the nested archive.
  */
 export function QuickOpenModal() {
+  const { t } = useTranslation();
+
   const quickOpenVisible = useWorkbenchStore((state) => state.quickOpenVisible);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
@@ -152,9 +155,20 @@ export function QuickOpenModal() {
         const shpInfo = await shpOpenFromMix(mixId, entry.id);
         await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
         openShpTab(shpInfo, { mixId, entryId: entry.id });
-        addLog("success", "QuickOpen", `SHP "${shpInfo.name}" aberto a partir de ${item.mixName}.`);
+        addLog(
+          "success",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.shpOpened", { name: shpInfo.name, mixName: item.mixName }),
+        );
       } catch (error) {
-        addLog("error", "QuickOpen", `Erro ao abrir SHP "${item.displayName}": ${String(error)}`);
+        addLog(
+          "error",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.shpOpenError", {
+            name: item.displayName,
+            error: String(error),
+          }),
+        );
       }
       return;
     }
@@ -163,9 +177,20 @@ export function QuickOpenModal() {
       try {
         const iniInfo = await iniOpenFromMix(mixId, entry.id);
         openIniTab(iniInfo, { mixId, entryId: entry.id });
-        addLog("success", "QuickOpen", `INI "${iniInfo.name}" aberto a partir de ${item.mixName}.`);
+        addLog(
+          "success",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.iniOpened", { name: iniInfo.name, mixName: item.mixName }),
+        );
       } catch (error) {
-        addLog("error", "QuickOpen", `Erro ao abrir INI "${item.displayName}": ${String(error)}`);
+        addLog(
+          "error",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.iniOpenError", {
+            name: item.displayName,
+            error: String(error),
+          }),
+        );
       }
       return;
     }
@@ -175,9 +200,20 @@ export function QuickOpenModal() {
         const vxlInfo = await vxlOpenFromMix(mixId, entry.id);
         await applyAutoPalette(vxlInfo.name, 0, 0);
         openVxlTab(vxlInfo, { mixId, entryId: entry.id });
-        addLog("success", "QuickOpen", `VXL "${vxlInfo.name}" aberto a partir de ${item.mixName}.`);
+        addLog(
+          "success",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.vxlOpened", { name: vxlInfo.name, mixName: item.mixName }),
+        );
       } catch (error) {
-        addLog("error", "QuickOpen", `Erro ao abrir VXL "${item.displayName}": ${String(error)}`);
+        addLog(
+          "error",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.vxlOpenError", {
+            name: item.displayName,
+            error: String(error),
+          }),
+        );
       }
       return;
     }
@@ -187,9 +223,20 @@ export function QuickOpenModal() {
         const tmpInfo = await tmpOpenFromMix(mixId, entry.id);
         await applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
         openTmpTab(tmpInfo, { mixId, entryId: entry.id });
-        addLog("success", "QuickOpen", `TMP "${tmpInfo.name}" aberto a partir de ${item.mixName}.`);
+        addLog(
+          "success",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.tmpOpened", { name: tmpInfo.name, mixName: item.mixName }),
+        );
       } catch (error) {
-        addLog("error", "QuickOpen", `Erro ao abrir TMP "${item.displayName}": ${String(error)}`);
+        addLog(
+          "error",
+          "QuickOpen",
+          t("workbench.quickOpen.logs.tmpOpenError", {
+            name: item.displayName,
+            error: String(error),
+          }),
+        );
       }
       return;
     }
@@ -207,7 +254,14 @@ export function QuickOpenModal() {
 
     selectEntry(mixId, entry.id);
     if (!sidebarVisible) toggleSidebar();
-    addLog("info", "QuickOpen", `Entrada "${item.displayName}" selecionada em ${item.mixName}.`);
+    addLog(
+      "info",
+      "QuickOpen",
+      t("workbench.quickOpen.logs.entrySelected", {
+        name: item.displayName,
+        mixName: item.mixName,
+      }),
+    );
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -245,7 +299,7 @@ export function QuickOpenModal() {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Busca Rápida de Assets"
+      aria-label={t("workbench.quickOpen.ariaLabel")}
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-20 backdrop-blur-xs"
       onClick={() => setQuickOpenVisible(false)}
     >
@@ -262,7 +316,7 @@ export function QuickOpenModal() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Buscar .shp, .vxl, .tmp, .ini, .pal, .mix ou ID hex nos MIX abertos..."
+            placeholder={t("workbench.quickOpen.placeholder")}
             className="w-full bg-transparent text-sm text-zinc-100 placeholder-zinc-500 outline-none"
           />
           <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
@@ -274,11 +328,11 @@ export function QuickOpenModal() {
         <div className="max-h-96 overflow-y-auto py-1">
           {allEntries.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-zinc-500">
-              Nenhum arquivo .mix aberto. Abra um arquivo .mix para pesquisar seus assets aqui.
+              {t("workbench.quickOpen.noMixOpen")}
             </p>
           ) : filteredResults.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-zinc-500">
-              Nenhuma entrada encontrada para &ldquo;{query}&rdquo;.
+              {t("workbench.quickOpen.noResults", { query })}
             </p>
           ) : (
             <ul>
@@ -322,8 +376,8 @@ export function QuickOpenModal() {
 
         {/* footer hints - section */}
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-950/70 px-3.5 py-1.5 text-[10px] text-zinc-500">
-          <span>↑↓ Navegar • Enter Abrir (.shp / .vxl / .tmp / .ini / .pal / .mix)</span>
-          <span>{filteredResults.length} resultado(s)</span>
+          <span>{t("workbench.quickOpen.footerHints")}</span>
+          <span>{t("workbench.quickOpen.resultCount", { count: filteredResults.length })}</span>
         </div>
       </div>
     </div>

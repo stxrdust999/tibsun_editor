@@ -12,6 +12,7 @@ import {
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { useTranslation } from "../../../i18n";
 import {
   shpClose,
   shpOpenFile,
@@ -109,12 +110,14 @@ function getAssetKey(asset: DualPreviewAsset): string {
 
 /** Renders the sidebar preview pane for `.shp` sprites and `.vxl` 3D voxel models selected in Dual Explorer. */
 export function DualAssetPreviewPane({ asset }: DualAssetPreviewPaneProps) {
+  const { t } = useTranslation();
+
   if (asset === null) {
     return (
       <div className="flex h-full flex-col items-center justify-center px-4 text-center">
         <Layers className="mb-2 h-7 w-7 text-[var(--color-text-muted)] opacity-50" />
         <p className="text-xs leading-relaxed text-[var(--color-text-muted)]">
-          Selecione um arquivo .shp ou .vxl no Dual Explorer para visualizar o preview.
+          {t("mixExplorer.empty.noAssetSelectedDescription")}
         </p>
       </div>
     );
@@ -127,6 +130,7 @@ export function DualAssetPreviewPane({ asset }: DualAssetPreviewPaneProps) {
 
 /** Self-contained SHP sprite preview with animation controls and studio handoff. */
 function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
+  const { t } = useTranslation();
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const remapColor = usePaletteStore((state) => state.remapColor);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
@@ -168,7 +172,8 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         setFrameIndex(0);
         setIsPlaying(false);
       } catch (error) {
-        if (!cancelled) setErrorMessage(`Falha ao carregar SHP: ${String(error)}`);
+        if (!cancelled)
+          setErrorMessage(t("mixExplorer.preview.loadShpError", { error: String(error) }));
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -180,7 +185,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
       cancelled = true;
       if (loadedShpId !== null && !transferredToTabRef.current) void shpClose(loadedShpId);
     };
-  }, [asset]);
+  }, [asset, t]);
 
   /** Advances the active frame index when playback is enabled. */
   useEffect(() => {
@@ -226,7 +231,8 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         );
         context.putImageData(imageData, 0, 0);
       } catch (error) {
-        if (!cancelled) setErrorMessage(`Erro ao renderizar frame: ${String(error)}`);
+        if (!cancelled)
+          setErrorMessage(t("mixExplorer.preview.renderFrameError", { error: String(error) }));
       }
     }
 
@@ -235,7 +241,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
     return () => {
       cancelled = true;
     };
-  }, [shpInfo, frameIndex, activePaletteId, remapColor]);
+  }, [shpInfo, frameIndex, activePaletteId, remapColor, t]);
 
   /** Intercepts mouse wheel on the SHP viewport to step zoom without scrolling the sidebar. */
   useEffect(() => {
@@ -305,7 +311,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
               [
                 [1, "1×"],
                 [2, "2×"],
-                ["auto", "Auto"],
+                ["auto", t("mixExplorer.preview.scaleAuto")],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -332,9 +338,9 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         <div className="flex items-center gap-0.5 rounded bg-[var(--color-bg-panel)] p-0.5">
           {(
             [
-              ["temperate", "Temp"],
-              ["checker", "Xadrez"],
-              ["black", "Preto"],
+              ["temperate", t("mixExplorer.preview.bgTemperate")],
+              ["checker", t("mixExplorer.preview.bgChecker")],
+              ["black", t("mixExplorer.preview.bgBlack")],
             ] as const
           ).map(([mode, label]) => (
             <button
@@ -363,7 +369,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           {isLoading && (
             <div className="flex items-center gap-1.5 rounded bg-black/60 px-2.5 py-1.5 text-xs text-white">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Carregando SHP...</span>
+              <span>{t("mixExplorer.preview.loadingShp")}</span>
             </div>
           )}
 
@@ -380,7 +386,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         </div>
 
         <span className="pointer-events-none absolute right-2 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-white/75">
-          Scroll: Zoom
+          {t("mixExplorer.preview.scrollZoomHint")}
         </span>
       </div>
 
@@ -390,7 +396,11 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           <button
             type="button"
             onClick={() => setIsPlaying((previous) => !previous)}
-            title={isPlaying ? "Pausar animação" : "Reproduzir animação"}
+            title={
+              isPlaying
+                ? t("mixExplorer.preview.pauseAnimation")
+                : t("mixExplorer.preview.playAnimation")
+            }
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--color-border)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
           >
             {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
@@ -424,9 +434,11 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
                 <span>
                   {shpInfo.width}×{shpInfo.height}
                 </span>
-                <span>{shpInfo.frameCount} frames</span>
+                <span>{t("mixExplorer.preview.framesCount", { count: shpInfo.frameCount })}</span>
                 {shpInfo.hasPairedShadows && (
-                  <span className="text-[var(--color-accent)]">sombras pareadas</span>
+                  <span className="text-[var(--color-accent)]">
+                    {t("mixExplorer.preview.pairedShadows")}
+                  </span>
                 )}
               </>
             )}
@@ -441,7 +453,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           className="flex w-full items-center justify-center gap-1.5 rounded bg-[var(--color-accent)] px-2.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ExternalLink className="h-3.5 w-3.5" />
-          <span>Abrir no SHP Studio</span>
+          <span>{t("mixExplorer.preview.openInShpStudio")}</span>
         </button>
       </div>
     </div>
@@ -450,6 +462,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
 
 /** Self-contained Three.js Voxel 3D preview with OrbitControls and studio handoff. */
 function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
+  const { t, locale } = useTranslation();
   const activePalette = usePaletteStore((state) => state.activePalette);
   const remapColor = usePaletteStore((state) => state.remapColor);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
@@ -511,7 +524,8 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         setVxlInfo(openedInfo);
         setSectionsData(loadedSections);
       } catch (error) {
-        if (!cancelled) setErrorMessage(`Falha ao carregar VXL: ${String(error)}`);
+        if (!cancelled)
+          setErrorMessage(t("mixExplorer.preview.loadVxlError", { error: String(error) }));
       } finally {
         if (!cancelled) setIsLoading(false);
       }
@@ -523,7 +537,7 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
       cancelled = true;
       if (loadedVxlId !== null && !transferredToTabRef.current) void vxlClose(loadedVxlId);
     };
-  }, [asset]);
+  }, [asset, t]);
 
   /** Builds and runs the Three.js scene whenever voxel data, palette, or remap color changes. */
   useEffect(() => {
@@ -693,17 +707,17 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           }`}
         >
           <RefreshCw className="h-3 w-3" />
-          <span>Auto-rotação</span>
+          <span>{t("mixExplorer.preview.autoRotate")}</span>
         </button>
 
         <button
           type="button"
           onClick={() => resetCameraFnRef.current?.()}
-          title="Resetar câmera"
+          title={t("mixExplorer.preview.resetCameraTitle")}
           className="flex items-center gap-1 rounded bg-[var(--color-bg-panel)] px-2 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
         >
           <RotateCcw className="h-3 w-3" />
-          <span>Reset</span>
+          <span>{t("mixExplorer.preview.resetCameraLabel")}</span>
         </button>
       </div>
 
@@ -715,7 +729,7 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           <div className="absolute inset-0 flex items-center justify-center bg-black/50">
             <div className="flex items-center gap-1.5 rounded bg-black/70 px-2.5 py-1.5 text-xs text-white">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Carregando VXL...</span>
+              <span>{t("mixExplorer.preview.loadingVxl")}</span>
             </div>
           </div>
         )}
@@ -732,12 +746,12 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
         {!isLoading && !errorMessage && vxlInfo && totalVoxelCount === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-xs text-[var(--color-text-muted)]">
             <Box className="h-6 w-6 opacity-50" />
-            <span>Modelo sem voxels.</span>
+            <span>{t("mixExplorer.preview.noVoxels")}</span>
           </div>
         )}
 
         <span className="pointer-events-none absolute right-2 bottom-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] text-white/75">
-          Scroll: Zoom
+          {t("mixExplorer.preview.scrollZoomHint")}
         </span>
       </div>
 
@@ -750,8 +764,14 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-[var(--color-text-secondary)]">
             {vxlInfo && (
               <>
-                <span>{vxlInfo.sections.length} seções</span>
-                <span>{totalVoxelCount.toLocaleString("pt-BR")} voxels</span>
+                <span>
+                  {t("mixExplorer.preview.sectionsCount", { count: vxlInfo.sections.length })}
+                </span>
+                <span>
+                  {t("mixExplorer.preview.voxelsCount", {
+                    count: totalVoxelCount.toLocaleString(locale),
+                  })}
+                </span>
                 {vxlInfo.hasHva && <span className="text-[var(--color-accent)]">HVA</span>}
               </>
             )}
@@ -766,7 +786,7 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
           className="flex w-full items-center justify-center gap-1.5 rounded bg-[var(--color-accent)] px-2.5 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ExternalLink className="h-3.5 w-3.5" />
-          <span>Abrir no Voxel Studio</span>
+          <span>{t("mixExplorer.preview.openInVxlStudio")}</span>
         </button>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "../../i18n";
 import {
   iniSave,
   iniSaveToMix,
@@ -37,6 +38,7 @@ function extractFileName(filePath: string): string {
  * `Ctrl+Click` Go-to-Asset / Go-to-Section navigation, and the 4th-zone Section Outline Inspector.
  */
 export function IniEditor({ iniId }: IniEditorProps) {
+  const { t } = useTranslation();
   const iniDocument = useWorkbenchStore((state) => state.iniDocuments[iniId]);
   const isDirty = useWorkbenchStore(
     (state) => state.tabs.find((tab) => tab.iniId === iniId)?.dirty ?? false,
@@ -118,11 +120,11 @@ export function IniEditor({ iniId }: IniEditorProps) {
       const diagnostics = await iniValidate(iniId);
       setDiagnostics(currentDoc.name, diagnostics);
     } catch (error) {
-      addLog("error", "INI", `Falha ao validar "${currentDoc.name}": ${String(error)}`);
+      addLog("error", "INI", t("iniEditor.logs.validateFailed", { name: currentDoc.name, error: String(error) }));
     } finally {
       setIsValidating(false);
     }
-  }, [addLog, iniId, setDiagnostics, setIsValidating, syncContentWithBackend]);
+  }, [addLog, iniId, setDiagnostics, setIsValidating, syncContentWithBackend, t]);
 
   /** Runs an initial validation pass whenever an INI document is opened. */
   useEffect(() => {
@@ -197,16 +199,22 @@ export function IniEditor({ iniId }: IniEditorProps) {
           const updatedMix = await iniSaveToMix(iniId, activeTab.mixId, activeTab.entryId);
           useMixStore.getState().refreshMixFromDto(updatedMix);
           setIniTabDirty(iniId, false);
-          addLog("success", "INI", `Entrada "${currentDoc.name}" salva em "${updatedMix.name}".`);
+          addLog(
+            "success",
+            "INI",
+            t("iniEditor.logs.savedToMix", { name: currentDoc.name, mixName: updatedMix.name }),
+          );
           return true;
         }
 
         let targetPath = options?.saveAs ? null : currentDoc.path;
         if (!targetPath) {
           targetPath = await saveFileDialog({
-            title: options?.saveAs ? "Salvar arquivo INI como..." : "Salvar arquivo INI",
+            title: options?.saveAs
+              ? t("iniEditor.dialogs.saveAsTitle")
+              : t("iniEditor.dialogs.saveTitle"),
             defaultPath: currentDoc.name,
-            filters: [{ name: "Tiberian Sun INI", extensions: ["ini"] }],
+            filters: [{ name: t("iniEditor.dialogs.iniFilterName"), extensions: ["ini"] }],
           });
           if (!targetPath) return false;
         }
@@ -214,16 +222,24 @@ export function IniEditor({ iniId }: IniEditorProps) {
         await iniSave(iniId, targetPath);
         updateIniPath(iniId, targetPath, extractFileName(targetPath));
         setIniTabDirty(iniId, false);
-        addLog("success", "INI", `Arquivo "${extractFileName(targetPath)}" salvo em disco.`);
+        addLog(
+          "success",
+          "INI",
+          t("iniEditor.logs.savedToDisk", { name: extractFileName(targetPath) }),
+        );
         return true;
       } catch (error) {
-        addLog("error", "INI", `Erro ao salvar "${currentDoc.name}": ${String(error)}`);
+        addLog(
+          "error",
+          "INI",
+          t("iniEditor.logs.saveError", { name: currentDoc.name, error: String(error) }),
+        );
         return false;
       } finally {
         setIsSaving(false);
       }
     },
-    [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, updateIniPath],
+    [addLog, iniId, isSaving, setIniTabDirty, syncContentWithBackend, t, updateIniPath],
   );
 
   /** Registers the tab save handler so dirty-close prompts can persist this INI document. */
@@ -262,7 +278,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
         const shpInfo = await vfsOpenAssetAsShp(assetName);
         openShpTab(shpInfo);
         await applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
-        addLog("info", "INI", `Asset "${shpInfo.name}" aberto via Ctrl+Click.`);
+        addLog("info", "INI", t("iniEditor.logs.assetOpened", { name: shpInfo.name }));
         return;
       } catch {
         // Fallback to VXL resolution for voxel units (`Voxel=yes`).
@@ -272,16 +288,16 @@ export function IniEditor({ iniId }: IniEditorProps) {
         const vxlInfo = await vfsOpenAssetAsVxl(assetName);
         await applyAutoPalette(vxlInfo.name, 0, 0);
         openVxlTab(vxlInfo);
-        addLog("info", "INI", `Modelo 3D "${vxlInfo.name}" aberto via Ctrl+Click.`);
+        addLog("info", "INI", t("iniEditor.logs.vxlOpened", { name: vxlInfo.name }));
       } catch (error) {
         addLog(
           "warning",
           "INI",
-          `Asset "${assetName}" não encontrado no VFS ou MIX aberto: ${String(error)}`,
+          t("iniEditor.logs.assetNotFound", { name: assetName, error: String(error) }),
         );
       }
     },
-    [addLog, applyAutoPalette, openShpTab, openVxlTab],
+    [addLog, applyAutoPalette, openShpTab, openVxlTab, t],
   );
 
   const handleJumpToSection = useCallback(
@@ -294,7 +310,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
   if (!iniDocument) {
     return (
       <div className="flex flex-1 items-center justify-center bg-zinc-950 text-sm text-zinc-400">
-        Documento INI #{iniId} não encontrado na sessão atual.
+        {t("iniEditor.notFound", { iniId })}
       </div>
     );
   }

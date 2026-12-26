@@ -32,6 +32,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useTranslation } from "../../i18n";
 import {
   iniOpenFromMix,
   mixDeleteEntries,
@@ -100,6 +101,7 @@ function getFolderDisplayName(folderPath: string): string {
  * - Accepts dropped files from Windows folder panes with overwrite conflict confirmation.
  */
 export function MixExplorer() {
+  const { t } = useTranslation();
   const gameDir = useGameStore((state) => state.gameDir);
   const mixFiles = useGameStore((state) => state.mixFiles);
   const setGameDirectory = useGameStore((state) => state.setGameDirectory);
@@ -238,7 +240,7 @@ export function MixExplorer() {
   /** Prompts for the local Tiberian Sun installation folder and indexes its MIX archives. */
   async function handleConfigureGameDir() {
     const selectedDir = await openDirectoryDialog({
-      title: "Selecionar pasta de instalação do Tiberian Sun",
+      title: t("mixExplorer.gameDir.configureDialogTitle"),
     });
     if (!selectedDir) return;
     await setGameDirectory(selectedDir);
@@ -247,7 +249,7 @@ export function MixExplorer() {
   /** Opens one or more `.mix` archives via the native file dialog. */
   async function handleOpenMixDialog() {
     const selectedPaths = await openFileDialog({
-      title: "Abrir arquivo .mix",
+      title: t("mixExplorer.header.openMixTitle"),
       multiple: true,
       filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
     });
@@ -270,7 +272,7 @@ export function MixExplorer() {
   async function handleAddFavoriteFolder(event: React.MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     const chosenDirectory = await openDirectoryDialog({
-      title: "Adicionar pasta aos favoritos",
+      title: t("mixExplorer.favorites.addFolderTitle"),
     });
     if (!chosenDirectory) return;
     addFavoritePath(chosenDirectory, "folder");
@@ -321,17 +323,28 @@ export function MixExplorer() {
       addLog(
         "success",
         "MIX",
-        `${files.length} arquivo(s) inserido(s) em "${updatedArchive.name}" (${updatedArchive.entries.length} entradas).`,
+        t("mixExplorer.logs.insertedFiles", {
+          count: files.length,
+          archiveName: updatedArchive.name,
+          total: updatedArchive.entries.length,
+        }),
       );
       if (targetArchive.isEncrypted) {
         addLog(
           "warning",
           "MIX",
-          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+          t("mixExplorer.logs.reencryptedWarning", { archiveName: updatedArchive.name }),
         );
       }
     } catch (error) {
-      addLog("error", "MIX", `Falha ao inserir arquivos em "${targetArchive.name}": ${String(error)}`);
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.insertFailed", {
+          archiveName: targetArchive.name,
+          error: String(error),
+        }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -366,7 +379,7 @@ export function MixExplorer() {
       addLog(
         "warning",
         "MIX",
-        `Não é possível inserir arquivos diretamente no MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+        t("mixExplorer.logs.nestedInsertBlocked", { archiveName: activeArchive.name }),
       );
       return;
     }
@@ -405,10 +418,15 @@ export function MixExplorer() {
         addLog(
           "success",
           "SHP",
-          `Sprite "${shpInfo.name}" aberto (${shpInfo.width}×${shpInfo.height}, ${shpInfo.frameCount} frame(s)).`,
+          t("mixExplorer.logs.shpOpened", {
+            name: shpInfo.name,
+            width: shpInfo.width,
+            height: shpInfo.height,
+            frames: shpInfo.frameCount,
+          }),
         );
       } catch (error) {
-        addLog("error", "SHP", `Falha ao abrir SHP do MIX: ${String(error)}`);
+        addLog("error", "SHP", t("mixExplorer.logs.shpOpenFromMixFailed", { error: String(error) }));
       } finally {
         setIsBusyAction(false);
       }
@@ -423,10 +441,13 @@ export function MixExplorer() {
         addLog(
           "success",
           "INI",
-          `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+          t("mixExplorer.logs.iniOpened", {
+            name: iniInfo.name,
+            sections: iniInfo.sections.length,
+          }),
         );
       } catch (error) {
-        addLog("error", "INI", `Falha ao abrir INI do MIX: ${String(error)}`);
+        addLog("error", "INI", t("mixExplorer.logs.iniOpenFromMixFailed", { error: String(error) }));
       } finally {
         setIsBusyAction(false);
       }
@@ -439,13 +460,20 @@ export function MixExplorer() {
         const vxlInfo = await vxlOpenFromMix(activeArchive.mixId, entry.id);
         await applyAutoPalette(vxlInfo.name, 0, 0);
         openVxlTab(vxlInfo, { mixId: activeArchive.mixId, entryId: entry.id });
+        const hvaSuffix = vxlInfo.hasHva
+          ? t("mixExplorer.logs.vxlHvaSuffix", { frames: vxlInfo.hvaFrameCount })
+          : "";
         addLog(
           "success",
           "VXL",
-          `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)${vxlInfo.hasHva ? `, HVA ${vxlInfo.hvaFrameCount} frame(s)` : ""}).`,
+          t("mixExplorer.logs.vxlOpened", {
+            name: vxlInfo.name,
+            sections: vxlInfo.sections.length,
+            hvaSuffix,
+          }),
         );
       } catch (error) {
-        addLog("error", "VXL", `Falha ao abrir VXL do MIX: ${String(error)}`);
+        addLog("error", "VXL", t("mixExplorer.logs.vxlOpenFromMixFailed", { error: String(error) }));
       } finally {
         setIsBusyAction(false);
       }
@@ -461,10 +489,15 @@ export function MixExplorer() {
         addLog(
           "success",
           "TMP",
-          `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+          t("mixExplorer.logs.tmpOpened", {
+            name: tmpInfo.name,
+            blocksX: tmpInfo.blocksX,
+            blocksY: tmpInfo.blocksY,
+            tiles: tmpInfo.tileCount,
+          }),
         );
       } catch (error) {
-        addLog("error", "TMP", `Falha ao abrir TMP do MIX: ${String(error)}`);
+        addLog("error", "TMP", t("mixExplorer.logs.tmpOpenFromMixFailed", { error: String(error) }));
       } finally {
         setIsBusyAction(false);
       }
@@ -484,7 +517,10 @@ export function MixExplorer() {
     addLog(
       "info",
       "MIX",
-      `Entrada "${getEntryDisplayName(entry)}" (${entry.kind.toUpperCase()}) disponível para extração.`,
+      t("mixExplorer.logs.entryAvailableForExtract", {
+        name: getEntryDisplayName(entry),
+        kind: entry.kind.toUpperCase(),
+      }),
     );
   }
 
@@ -494,7 +530,7 @@ export function MixExplorer() {
 
     const suggestedFilename = getSuggestedExtractFilename(entry);
     const destinationPath = await saveFileDialog({
-      title: `Extrair ${suggestedFilename}`,
+      title: t("mixExplorer.dialogs.extractSingleTitle", { filename: suggestedFilename }),
       defaultPath: suggestedFilename,
     });
     if (!destinationPath) return;
@@ -505,10 +541,13 @@ export function MixExplorer() {
       addLog(
         "success",
         "MIX",
-        `Entrada "${getEntryDisplayName(entry)}" extraída para "${destinationPath}".`,
+        t("mixExplorer.logs.entryExtracted", {
+          name: getEntryDisplayName(entry),
+          path: destinationPath,
+        }),
       );
     } catch (error) {
-      addLog("error", "MIX", `Falha ao extrair entrada: ${String(error)}`);
+      addLog("error", "MIX", t("mixExplorer.logs.entryExtractFailed", { error: String(error) }));
     } finally {
       setIsBusyAction(false);
     }
@@ -566,7 +605,10 @@ export function MixExplorer() {
     if (!activeArchive || entriesToExtract.length === 0) return;
 
     const destinationDir = await openDirectoryDialog({
-      title: `Extrair ${entriesToExtract.length} arquivo(s) de ${activeArchive.name}`,
+      title: t("mixExplorer.dialogs.extractBatchTitle", {
+        count: entriesToExtract.length,
+        archiveName: activeArchive.name,
+      }),
     });
     if (!destinationDir) return;
 
@@ -580,10 +622,14 @@ export function MixExplorer() {
       addLog(
         "success",
         "MIX",
-        `${extractedCount} arquivo(s) extraído(s) de "${activeArchive.name}" para "${destinationDir}".`,
+        t("mixExplorer.logs.entriesExtracted", {
+          count: extractedCount,
+          archiveName: activeArchive.name,
+          path: destinationDir,
+        }),
       );
     } catch (error) {
-      addLog("error", "MIX", `Falha ao extrair arquivos: ${String(error)}`);
+      addLog("error", "MIX", t("mixExplorer.logs.entriesExtractFailed", { error: String(error) }));
     } finally {
       setIsBusyAction(false);
     }
@@ -596,7 +642,7 @@ export function MixExplorer() {
       addLog(
         "warning",
         "MIX",
-        `Não é possível excluir entradas diretamente do MIX aninhado "${activeArchive.name}". Extraia-o e reempacote para editar.`,
+        t("mixExplorer.logs.nestedDeleteBlocked", { archiveName: activeArchive.name }),
       );
       return;
     }
@@ -618,20 +664,27 @@ export function MixExplorer() {
       addLog(
         "success",
         "MIX",
-        `${entries.length} entrada(s) removida(s) de "${updatedArchive.name}" (${updatedArchive.entries.length} entradas restantes).`,
+        t("mixExplorer.logs.entriesDeleted", {
+          count: entries.length,
+          archiveName: updatedArchive.name,
+          remaining: updatedArchive.entries.length,
+        }),
       );
       if (targetArchive.isEncrypted) {
         addLog(
           "warning",
           "MIX",
-          `O arquivo "${updatedArchive.name}" era criptografado e foi regravado sem criptografia (compatível com Tiberian Sun).`,
+          t("mixExplorer.logs.reencryptedWarning", { archiveName: updatedArchive.name }),
         );
       }
     } catch (error) {
       addLog(
         "error",
         "MIX",
-        `Falha ao excluir entradas de "${targetArchive.name}": ${String(error)}`,
+        t("mixExplorer.logs.entriesDeleteFailed", {
+          archiveName: targetArchive.name,
+          error: String(error),
+        }),
       );
     } finally {
       setIsBusyAction(false);
@@ -641,7 +694,7 @@ export function MixExplorer() {
   /** Prompts for a destination directory and extracts every entry of the target MIX archive. */
   async function handleExtractAll(mixId: number, archiveName: string) {
     const destinationDir = await openDirectoryDialog({
-      title: `Extrair tudo de ${archiveName}`,
+      title: t("mixExplorer.dialogs.extractAllTitle", { archiveName }),
     });
     if (!destinationDir) return;
 
@@ -651,10 +704,18 @@ export function MixExplorer() {
       addLog(
         "success",
         "MIX",
-        `${extractedCount} arquivo(s) extraído(s) de "${archiveName}" para "${destinationDir}".`,
+        t("mixExplorer.logs.entriesExtracted", {
+          count: extractedCount,
+          archiveName,
+          path: destinationDir,
+        }),
       );
     } catch (error) {
-      addLog("error", "MIX", `Falha ao extrair "${archiveName}": ${String(error)}`);
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.extractAllFailed", { archiveName, error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -674,13 +735,13 @@ export function MixExplorer() {
       {/* header actions - section */}
       <div className="flex items-center justify-between gap-1.5 border-b border-zinc-800 px-2.5 py-2">
         <span className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
-          MIX Explorer
+          {t("mixExplorer.title")}
         </span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={openDualExplorerTab}
-            title="Abrir Dual Explorer (XCC)"
+            title={t("mixExplorer.header.openDualTitle")}
             className={`inline-flex items-center gap-1 rounded border px-1.5 py-1 text-[11px] font-medium transition-colors ${
               isDualExplorerActive
                 ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
@@ -688,27 +749,27 @@ export function MixExplorer() {
             }`}
           >
             <Columns2 className="h-3.5 w-3.5 text-amber-400" />
-            <span>Dual</span>
+            <span>{t("mixExplorer.header.dualLabel")}</span>
           </button>
           <button
             type="button"
             onClick={handleOpenMixDialog}
             disabled={isLoadingMix || isBusyAction}
-            title="Abrir arquivo .mix"
+            title={t("mixExplorer.header.openMixTitle")}
             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span>Abrir</span>
+            <span>{t("common.open")}</span>
           </button>
           <button
             type="button"
             onClick={() => setIsPackModalOpen(true)}
             disabled={isBusyAction}
-            title="Empacotar pasta em um novo arquivo .mix"
+            title={t("mixExplorer.header.packTitle")}
             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-800 disabled:opacity-50"
           >
             <PackagePlus className="h-3.5 w-3.5 text-sky-400" />
-            <span>Pack</span>
+            <span>{t("mixExplorer.header.packLabel")}</span>
           </button>
         </div>
       </div>
@@ -725,7 +786,7 @@ export function MixExplorer() {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            MIX / Pasta
+            {t("mixExplorer.tabs.mixFolder")}
           </button>
           <button
             type="button"
@@ -736,10 +797,10 @@ export function MixExplorer() {
                 : "border-transparent text-zinc-400 hover:text-zinc-200"
             }`}
           >
-            <span>Preview</span>
+            <span>{t("mixExplorer.tabs.preview")}</span>
             {dualPreviewAsset && (
               <span
-                aria-label="Preview disponível"
+                aria-label={t("mixExplorer.tabs.previewAvailableAria")}
                 className="h-1.5 w-1.5 rounded-full bg-amber-400"
               />
             )}
@@ -753,9 +814,11 @@ export function MixExplorer() {
             <DualAssetPreviewPane asset={dualPreviewAsset} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-              <p className="text-xs font-medium text-zinc-300">Nenhum asset selecionado</p>
+              <p className="text-xs font-medium text-zinc-300">
+                {t("mixExplorer.empty.noAssetSelectedTitle")}
+              </p>
               <p className="text-[11px] text-zinc-500">
-                Selecione um arquivo .shp ou .vxl no Dual Explorer para visualizar o preview.
+                {t("mixExplorer.empty.noAssetSelectedDescription")}
               </p>
             </div>
           )}
@@ -776,7 +839,7 @@ export function MixExplorer() {
               <ChevronRight className="h-3 w-3 shrink-0" />
             )}
             <Star className="h-3 w-3 shrink-0 text-amber-400" />
-            <span className="truncate">Favoritos</span>
+            <span className="truncate">{t("mixExplorer.favorites.title")}</span>
             <span className="shrink-0 font-mono text-[10px] text-zinc-500">
               ({favoriteFolders.length})
             </span>
@@ -784,8 +847,8 @@ export function MixExplorer() {
           <button
             type="button"
             onClick={(event) => void handleAddFavoriteFolder(event)}
-            title="Adicionar pasta aos favoritos"
-            aria-label="Adicionar pasta aos favoritos"
+            title={t("mixExplorer.favorites.addFolderTitle")}
+            aria-label={t("mixExplorer.favorites.addFolderTitle")}
             className="inline-flex shrink-0 items-center justify-center rounded p-0.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-amber-300"
           >
             <Plus className="h-3 w-3" />
@@ -796,7 +859,7 @@ export function MixExplorer() {
           <div className={`overflow-y-auto pb-1 ${isDualExplorerActive ? "max-h-48" : "max-h-36"}`}>
             {favoriteFolders.length === 0 ? (
               <p className="px-2.5 py-1.5 text-[11px] text-zinc-500">
-                Clique na estrela do caminho para favoritar pastas ou .mix.
+                {t("mixExplorer.favorites.emptyHint")}
               </p>
             ) : (
               favoriteFolders.map((item) => (
@@ -820,7 +883,7 @@ export function MixExplorer() {
                   <ContextMenuContent>
                     <ContextMenuItem onClick={() => void handleActivateFavorite(item)}>
                       <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
-                      <span>Abrir no painel focado</span>
+                      <span>{t("mixExplorer.favorites.openInFocusedPane")}</span>
                     </ContextMenuItem>
                     <ContextMenuItem
                       onClick={() =>
@@ -832,7 +895,7 @@ export function MixExplorer() {
                       }
                     >
                       <Zap className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Adicionar aos atalhos rápidos</span>
+                      <span>{t("mixExplorer.favorites.addToQuickShortcuts")}</span>
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem
@@ -840,7 +903,7 @@ export function MixExplorer() {
                       onClick={() => removeFavoritePath(item.path)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Remover dos favoritos</span>
+                      <span>{t("mixExplorer.favorites.removeFromFavorites")}</span>
                     </ContextMenuItem>
                   </ContextMenuContent>
                 </ContextMenu>
@@ -865,7 +928,8 @@ export function MixExplorer() {
             )}
             <Gamepad2 className="h-3 w-3 shrink-0 text-emerald-400" />
             <span className="truncate">
-              Pasta do Jogo{gameDir ? ` (${getFolderDisplayName(gameDir)})` : ""}
+              {t("mixExplorer.gameDir.title")}
+              {gameDir ? ` (${getFolderDisplayName(gameDir)})` : ""}
             </span>
           </span>
           {gameDir && (
@@ -883,12 +947,12 @@ export function MixExplorer() {
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-200 hover:border-amber-500/60 hover:text-amber-300"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Configurar pasta do TS</span>
+                  <span>{t("mixExplorer.gameDir.configureButton")}</span>
                 </button>
               </div>
             ) : mixFiles.length === 0 ? (
               <p className="px-2.5 py-1.5 text-[11px] text-zinc-500">
-                Nenhum arquivo .mix encontrado na pasta.
+                {t("mixExplorer.gameDir.empty")}
               </p>
             ) : (
               mixFiles.map((mixName) => {
@@ -914,7 +978,7 @@ export function MixExplorer() {
                     <span className="min-w-0 flex-1 truncate font-medium">{mixName}</span>
                     {isAlreadyOpen && (
                       <span className="shrink-0 font-mono text-[9px] text-amber-400/90">
-                        ABERTO
+                        {t("mixExplorer.gameDir.openBadge")}
                       </span>
                     )}
                   </button>
@@ -939,7 +1003,7 @@ export function MixExplorer() {
               ) : (
                 <ChevronRight className="h-3 w-3" />
               )}
-              <span>Arquivos Abertos ({rootMixIds.length})</span>
+              <span>{t("mixExplorer.openArchives.title", { count: rootMixIds.length })}</span>
             </span>
           </button>
 
@@ -982,23 +1046,23 @@ export function MixExplorer() {
                           <div className="flex shrink-0 items-center gap-1">
                             {isDualExplorerActive && isAssignedLeft && (
                               <span
-                                title="Exibido no Painel Esquerdo do Dual Explorer"
+                                title={t("mixExplorer.openArchives.leftBadgeTitle")}
                                 className="rounded bg-sky-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-sky-300"
                               >
-                                ESQ
+                                {t("mixExplorer.openArchives.leftBadge")}
                               </span>
                             )}
                             {isDualExplorerActive && isAssignedRight && (
                               <span
-                                title="Exibido no Painel Direito do Dual Explorer"
+                                title={t("mixExplorer.openArchives.rightBadgeTitle")}
                                 className="rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
                               >
-                                DIR
+                                {t("mixExplorer.openArchives.rightBadge")}
                               </span>
                             )}
                             {archive.isEncrypted && (
                               <span
-                                title="Cabeçalho criptografado com Blowfish"
+                                title={t("mixExplorer.openArchives.encryptedTitle")}
                                 className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-amber-300"
                               >
                                 <Lock className="h-2.5 w-2.5" />
@@ -1007,7 +1071,7 @@ export function MixExplorer() {
                             )}
                             {archive.hasChecksum && (
                               <span
-                                title="Checksum SHA-1 presente"
+                                title={t("mixExplorer.openArchives.checksumTitle")}
                                 className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
                               >
                                 <ShieldCheck className="h-2.5 w-2.5" />
@@ -1023,8 +1087,10 @@ export function MixExplorer() {
                                 event.stopPropagation();
                                 void handleCloseRootMix(mixId);
                               }}
-                              title="Fechar .mix"
-                              aria-label={`Fechar ${archive.name}`}
+                              title={t("mixExplorer.openArchives.closeMix")}
+                              aria-label={t("mixExplorer.openArchives.closeMixAria", {
+                                name: archive.name,
+                              })}
                               className="rounded p-0.5 text-zinc-400 opacity-60 transition-opacity hover:bg-zinc-700/70 hover:text-red-300 group-hover:opacity-100"
                             >
                               <X className="h-3 w-3" />
@@ -1035,7 +1101,9 @@ export function MixExplorer() {
                         {/* active nested depth indicator - component */}
                         {!isDualExplorerActive && isRootActive && nestedPathLabel && (
                           <div
-                            title={`Sub-MIX atual: ${nestedPathLabel}`}
+                            title={t("mixExplorer.openArchives.nestedSubMixTitle", {
+                              path: nestedPathLabel,
+                            })}
                             className="mt-0.5 flex items-center gap-1 pl-5 text-[10px] font-medium text-amber-300/90"
                           >
                             <span className="shrink-0 text-zinc-500">↳</span>
@@ -1048,7 +1116,7 @@ export function MixExplorer() {
                     <ContextMenuContent>
                       <ContextMenuItem onClick={() => handleExtractAll(mixId, archive.name)}>
                         <FolderDown className="h-3.5 w-3.5 text-zinc-400" />
-                        <span>Extrair tudo</span>
+                        <span>{t("mixExplorer.openArchives.extractAll")}</span>
                       </ContextMenuItem>
                       <ContextMenuSeparator />
                       <ContextMenuItem
@@ -1056,7 +1124,7 @@ export function MixExplorer() {
                         onClick={() => void handleCloseRootMix(mixId)}
                       >
                         <X className="h-3.5 w-3.5" />
-                        <span>Fechar .mix</span>
+                        <span>{t("mixExplorer.openArchives.closeMix")}</span>
                       </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>
@@ -1073,18 +1141,20 @@ export function MixExplorer() {
           <div className="flex items-center gap-1.5 font-medium text-zinc-200">
             <Columns2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span>
-              Destino ativo:{" "}
+              {t("mixExplorer.dualTarget.activeTargetPrefix")}{" "}
               <span
                 className={
                   focusedDualPane === "left" ? "text-sky-300" : "text-amber-300"
                 }
               >
-                {focusedDualPane === "left" ? "Painel Esquerdo" : "Painel Direito"}
+                {focusedDualPane === "left"
+                  ? t("mixExplorer.dualTarget.leftPane")
+                  : t("mixExplorer.dualTarget.rightPane")}
               </span>
             </span>
           </div>
           <p className="mt-1 text-[10px] leading-relaxed text-zinc-500">
-            Clique em um painel no Dual Explorer para alternar o foco.
+            {t("mixExplorer.dualTarget.switchFocusHint")}
           </p>
         </div>
       ) : !activeArchive ? (
@@ -1093,9 +1163,11 @@ export function MixExplorer() {
             <Archive className="h-6 w-6 text-zinc-500" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-medium text-zinc-300">Nenhum arquivo .mix aberto</p>
+            <p className="text-xs font-medium text-zinc-300">
+              {t("mixExplorer.empty.noMixOpenTitle")}
+            </p>
             <p className="text-[11px] text-zinc-500">
-              Abra um arquivo .mix de Tiberian Sun ou empacote uma pasta local.
+              {t("mixExplorer.empty.noMixOpenDescription")}
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1105,7 +1177,7 @@ export function MixExplorer() {
               className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              <span>Abrir .mix</span>
+              <span>{t("mixExplorer.empty.openMixButton")}</span>
             </button>
             <button
               type="button"
@@ -1113,7 +1185,7 @@ export function MixExplorer() {
               className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
             >
               <PackagePlus className="h-3.5 w-3.5" />
-              <span>Empacotar Pasta</span>
+              <span>{t("mixExplorer.empty.packFolderButton")}</span>
             </button>
           </div>
         </div>
@@ -1135,14 +1207,14 @@ export function MixExplorer() {
                 type="text"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Filtrar por nome ou ID hex..."
+                placeholder={t("mixExplorer.toolbar.filterMixPlaceholder")}
                 className="w-full rounded border border-zinc-800 bg-zinc-900 py-1 pr-7 pl-7 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
               />
               {searchQuery.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  aria-label="Limpar busca"
+                  aria-label={t("mixExplorer.toolbar.clearSearchAria")}
                   className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
                 >
                   <X className="h-3 w-3" />
@@ -1165,7 +1237,7 @@ export function MixExplorer() {
                         : "border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                     }`}
                   >
-                    {chip.label}
+                    {chip.id === "all" ? t("common.all") : chip.label}
                   </button>
                 );
               })}
@@ -1178,19 +1250,22 @@ export function MixExplorer() {
                   <Loader2 className="h-3 w-3 animate-spin text-amber-400" />
                 )}
                 <span>
-                  {filteredEntries.length} de {activeArchive.entries.length} entrada(s)
+                  {t("mixExplorer.status.entriesCount", {
+                    filtered: filteredEntries.length,
+                    total: activeArchive.entries.length,
+                  })}
                 </span>
               </span>
 
               <div
                 className="inline-flex rounded border border-zinc-800 bg-zinc-900 p-0.5"
                 role="group"
-                aria-label="Modo de visualização"
+                aria-label={t("mixExplorer.toolbar.viewModeAria")}
               >
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  title="Modo Lista"
+                  title={t("mixExplorer.toolbar.listModeTitle")}
                   aria-pressed={viewMode === "list"}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                     viewMode === "list"
@@ -1199,12 +1274,12 @@ export function MixExplorer() {
                   }`}
                 >
                   <List className="h-3 w-3" />
-                  <span>Lista</span>
+                  <span>{t("mixExplorer.toolbar.listModeLabel")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode("grid")}
-                  title="Modo Grid de Thumbnails"
+                  title={t("mixExplorer.toolbar.gridModeTitle")}
                   aria-pressed={viewMode === "grid"}
                   className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                     viewMode === "grid"
@@ -1213,7 +1288,7 @@ export function MixExplorer() {
                   }`}
                 >
                   <LayoutGrid className="h-3 w-3" />
-                  <span>Grid</span>
+                  <span>{t("mixExplorer.toolbar.gridModeLabel")}</span>
                 </button>
               </div>
             </div>
@@ -1257,7 +1332,7 @@ export function MixExplorer() {
             <div className="flex items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[11px] font-medium text-amber-200">
-                  {selectedEntries.length} selecionado(s)
+                  {t("mixExplorer.status.selectedCount", { count: selectedEntries.length })}
                 </p>
                 <p className="font-mono text-[10px] text-zinc-500">
                   {formatByteSize(
@@ -1273,7 +1348,7 @@ export function MixExplorer() {
                   className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
                 >
                   <FolderDown className="h-3 w-3" />
-                  <span>Extrair</span>
+                  <span>{t("mixExplorer.actions.extract")}</span>
                 </button>
                 {activeArchive.path !== null && (
                   <button
@@ -1283,7 +1358,7 @@ export function MixExplorer() {
                     className="inline-flex items-center gap-1 rounded border border-red-900/80 bg-red-950/60 px-2 py-1 text-[10px] font-medium text-red-300 hover:bg-red-900/60 disabled:opacity-50"
                   >
                     <Trash2 className="h-3 w-3" />
-                    <span>Excluir</span>
+                    <span>{t("mixExplorer.actions.delete")}</span>
                   </button>
                 )}
               </div>
@@ -1310,10 +1385,10 @@ export function MixExplorer() {
                     <ExternalLink className="h-3 w-3" />
                     <span>
                       {activeSelectedEntry.kind === "pal"
-                        ? "Ativar"
+                        ? t("mixExplorer.actions.activate")
                         : activeSelectedEntry.kind === "mix"
-                          ? "Entrar"
-                          : "Abrir"}
+                          ? t("mixExplorer.actions.enter")
+                          : t("common.open")}
                     </span>
                   </button>
                 )}
@@ -1324,7 +1399,7 @@ export function MixExplorer() {
                   className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
                 >
                   <Download className="h-3 w-3" />
-                  <span>Extrair</span>
+                  <span>{t("mixExplorer.actions.extract")}</span>
                 </button>
               </div>
             </div>
@@ -1349,14 +1424,14 @@ export function MixExplorer() {
                 id="mix-explorer-overwrite-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Substituir arquivos em {pendingOverwrite.targetArchive.name}?
+                {t("mixExplorer.modals.overwriteMixTitle", {
+                  archiveName: pendingOverwrite.targetArchive.name,
+                })}
               </h2>
             </div>
 
             <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
-              <p>
-                Os seguintes arquivos já existem no .mix destino e serão sobrescritos:
-              </p>
+              <p>{t("mixExplorer.modals.overwriteMixDescription")}</p>
               <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-amber-300">
                 {pendingOverwrite.conflictingNames.map((name) => (
                   <li key={name} className="truncate">
@@ -1372,7 +1447,7 @@ export function MixExplorer() {
                 onClick={() => setPendingOverwrite(null)}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1383,7 +1458,7 @@ export function MixExplorer() {
                 }}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
               >
-                Substituir
+                {t("mixExplorer.actions.overwrite")}
               </button>
             </div>
           </div>
@@ -1405,15 +1480,15 @@ export function MixExplorer() {
                 id="mix-explorer-delete-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Excluir {pendingDelete.entries.length} entrada(s) de{" "}
-                {pendingDelete.targetArchive.name}?
+                {t("mixExplorer.modals.deleteMixTitle", {
+                  count: pendingDelete.entries.length,
+                  archiveName: pendingDelete.targetArchive.name,
+                })}
               </h2>
             </div>
 
             <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
-              <p>
-                As seguintes entradas serão removidas permanentemente do arquivo .mix:
-              </p>
+              <p>{t("mixExplorer.modals.deleteMixDescription")}</p>
               <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-red-300">
                 {pendingDelete.entries.map((entry) => (
                   <li key={entry.id} className="truncate">
@@ -1429,7 +1504,7 @@ export function MixExplorer() {
                 onClick={() => setPendingDelete(null)}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1440,7 +1515,7 @@ export function MixExplorer() {
                 }}
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
-                Excluir
+                {t("mixExplorer.actions.delete")}
               </button>
             </div>
           </div>

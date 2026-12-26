@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { AlertTriangle, FileText, Loader2 } from "lucide-react";
+import { useTranslation } from "../../i18n";
 
 /** Props for the unsaved-changes confirmation modal shown on tab or window close. */
 export interface UnsavedChangesModalProps {
@@ -31,6 +32,8 @@ export function UnsavedChangesModal({
   onDiscard,
   onCancel,
 }: UnsavedChangesModalProps) {
+  const { t } = useTranslation();
+
   /** Closes the modal on Escape unless a save operation is currently in progress. */
   useEffect(() => {
     if (!isOpen) return;
@@ -107,7 +110,7 @@ export function UnsavedChangesModal({
             onClick={onCancel}
             className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Cancelar
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -124,7 +127,7 @@ export function UnsavedChangesModal({
             className="inline-flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{isSaving ? "Salvando..." : confirmSaveLabel}</span>
+            <span>{isSaving ? t("common.saving") : confirmSaveLabel}</span>
           </button>
         </div>
       </div>

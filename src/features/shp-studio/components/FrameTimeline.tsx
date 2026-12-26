@@ -1,5 +1,6 @@
 import { Copy, Pause, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useTranslation } from '../../../i18n';
 import { renderIndicesToRgba } from '../utils/pixelTools';
 
 /** Props for the bottom frame timeline strip and animation controls. */
@@ -84,6 +85,7 @@ export function FrameTimeline({
   onDeleteFrame,
   onGenerateAutoShadow,
 }: FrameTimelineProps) {
+  const { t } = useTranslation();
   const shadowSplitIndex = hasPairedShadows ? Math.floor(frameCount / 2) : frameCount;
   const canGenerateShadow = !hasPairedShadows || activeFrameIndex < shadowSplitIndex;
 
@@ -94,7 +96,7 @@ export function FrameTimeline({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            title={isPlaying ? 'Pausar animação' : 'Reproduzir animação'}
+            title={isPlaying ? t('shpStudio.timeline.pauseTitle') : t('shpStudio.timeline.playTitle')}
             onClick={onTogglePlay}
             disabled={frameCount <= 1}
             className={`flex items-center gap-1 rounded px-2 py-1 font-medium transition-colors disabled:opacity-40 ${
@@ -104,7 +106,7 @@ export function FrameTimeline({
             }`}
           >
             {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span>{isPlaying ? 'Pausar' : 'Play'}</span>
+            <span>{isPlaying ? t('shpStudio.timeline.pause') : t('shpStudio.timeline.play')}</span>
           </button>
 
           <label className="flex items-center gap-1.5 text-[11px] text-zinc-400">
@@ -125,7 +127,10 @@ export function FrameTimeline({
           {/* frame scrubber - field */}
           <div className="flex items-center gap-2">
             <span className="font-mono text-[11px] text-zinc-400">
-              Frame {activeFrameIndex + 1}/{frameCount}
+              {t('shpStudio.timeline.frameCounter', {
+                current: activeFrameIndex + 1,
+                total: frameCount,
+              })}
             </span>
             <input
               type="range"
@@ -139,7 +144,10 @@ export function FrameTimeline({
 
           {hasPairedShadows && (
             <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-              Sombras Pareadas ({shadowSplitIndex} + {frameCount - shadowSplitIndex})
+              {t('shpStudio.timeline.pairedShadows', {
+                sprites: shadowSplitIndex,
+                shadows: frameCount - shadowSplitIndex,
+              })}
             </span>
           )}
         </div>
@@ -150,41 +158,41 @@ export function FrameTimeline({
             type="button"
             disabled={isBusy}
             onClick={onAddFrame}
-            title="Adicionar novo frame vazio"
+            title={t('shpStudio.timeline.addFrameTitle')}
             className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] hover:bg-zinc-700 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>Novo</span>
+            <span>{t('common.new')}</span>
           </button>
           <button
             type="button"
             disabled={isBusy || frameCount === 0}
             onClick={onDuplicateFrame}
-            title="Duplicar frame atual"
+            title={t('shpStudio.timeline.duplicateFrameTitle')}
             className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] hover:bg-zinc-700 disabled:opacity-40"
           >
             <Copy className="h-3.5 w-3.5" />
-            <span>Duplicar</span>
+            <span>{t('common.duplicate')}</span>
           </button>
           <button
             type="button"
             disabled={isBusy || frameCount <= 1}
             onClick={onDeleteFrame}
-            title="Remover frame atual"
+            title={t('shpStudio.timeline.deleteFrameTitle')}
             className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/60 disabled:opacity-40"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            <span>Remover</span>
+            <span>{t('common.delete')}</span>
           </button>
           <button
             type="button"
             disabled={isBusy || !canGenerateShadow}
             onClick={onGenerateAutoShadow}
-            title="Gerar sombra isométrica automática para o frame atual"
+            title={t('shpStudio.timeline.autoShadowTitle')}
             className="flex items-center gap-1 rounded border border-emerald-700/60 bg-emerald-950/50 px-2 py-1 text-[11px] text-emerald-300 hover:bg-emerald-900/50 disabled:opacity-40"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Auto-Sombra Isométrica</span>
+            <span>{t('shpStudio.timeline.autoShadowLabel')}</span>
           </button>
         </div>
       </div>

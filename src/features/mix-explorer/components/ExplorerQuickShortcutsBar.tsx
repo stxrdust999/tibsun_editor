@@ -19,6 +19,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useTranslation } from "../../../i18n";
 import { openDirectoryDialog, openFileDialog } from "../../../services/tauri/commands";
 import { type QuickShortcutItem, useMixStore } from "../../../stores/useMixStore";
 
@@ -51,6 +52,7 @@ export function ExplorerQuickShortcutsBar({
   onSelectMix,
   disabled = false,
 }: ExplorerQuickShortcutsBarProps): React.JSX.Element {
+  const { t } = useTranslation();
   const quickShortcuts = useMixStore((state) => state.quickShortcuts);
   const favoriteFolders = useMixStore((state) => state.favoriteFolders);
   const addQuickShortcut = useMixStore((state) => state.addQuickShortcut);
@@ -80,7 +82,7 @@ export function ExplorerQuickShortcutsBar({
   /** Prompts for a host directory and populates the shortcut creation draft. */
   async function handleChooseFolderTarget() {
     const selectedDirectory = await openDirectoryDialog({
-      title: "Escolher pasta para atalho rápido",
+      title: t("mixExplorer.shortcuts.chooseFolderDialogTitle"),
     });
     if (!selectedDirectory) return;
     setDraftPath(selectedDirectory);
@@ -91,7 +93,7 @@ export function ExplorerQuickShortcutsBar({
   /** Prompts for a `.mix` archive and populates the shortcut creation draft. */
   async function handleChooseMixTarget() {
     const selectedResult = await openFileDialog({
-      title: "Escolher arquivo .mix para atalho rápido",
+      title: t("mixExplorer.shortcuts.chooseMixDialogTitle"),
       multiple: false,
       filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
     });
@@ -240,18 +242,18 @@ export function ExplorerQuickShortcutsBar({
                 onClick={() => reorderQuickShortcuts(index, index - 1)}
               >
                 <ArrowLeft className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Mover para esquerda</span>
+                <span>{t("mixExplorer.shortcuts.moveLeft")}</span>
               </ContextMenuItem>
               <ContextMenuItem
                 disabled={index === quickShortcuts.length - 1}
                 onClick={() => reorderQuickShortcuts(index, index + 1)}
               >
                 <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Mover para direita</span>
+                <span>{t("mixExplorer.shortcuts.moveRight")}</span>
               </ContextMenuItem>
               <ContextMenuItem onClick={() => handleStartRename(shortcut)}>
                 <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Renomear atalho...</span>
+                <span>{t("mixExplorer.shortcuts.renameShortcutMenu")}</span>
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem
@@ -259,7 +261,7 @@ export function ExplorerQuickShortcutsBar({
                 onClick={() => removeQuickShortcut(shortcut.id)}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Remover atalho</span>
+                <span>{t("mixExplorer.shortcuts.removeShortcutMenu")}</span>
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
@@ -271,8 +273,8 @@ export function ExplorerQuickShortcutsBar({
         type="button"
         onClick={() => setIsCreateModalOpen(true)}
         disabled={disabled}
-        title="Adicionar atalho rápido"
-        aria-label="Adicionar atalho rápido"
+        title={t("mixExplorer.shortcuts.addTitle")}
+        aria-label={t("mixExplorer.shortcuts.addTitle")}
         className="inline-flex shrink-0 items-center justify-center rounded border border-zinc-800 bg-zinc-900 p-1 text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-50"
       >
         <Plus className="h-3.5 w-3.5" />
@@ -298,12 +300,12 @@ export function ExplorerQuickShortcutsBar({
                 id="quick-shortcut-create-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Adicionar atalho rápido
+                {t("mixExplorer.shortcuts.addTitle")}
               </h2>
               <button
                 type="button"
                 onClick={closeCreateModal}
-                aria-label="Fechar"
+                aria-label={t("common.close")}
                 className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <X className="h-3.5 w-3.5" />
@@ -313,7 +315,9 @@ export function ExplorerQuickShortcutsBar({
             <div className="space-y-3 px-4 py-3 text-xs text-zinc-300">
               {/* target picker actions - section */}
               <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-zinc-400">Origem</span>
+                <span className="block text-[11px] font-medium text-zinc-400">
+                  {t("mixExplorer.shortcuts.sourceLabel")}
+                </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -321,7 +325,7 @@ export function ExplorerQuickShortcutsBar({
                     className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-100 hover:border-amber-500/60 hover:text-amber-300"
                   >
                     <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Escolher pasta...</span>
+                    <span>{t("mixExplorer.shortcuts.chooseFolderButton")}</span>
                   </button>
                   <button
                     type="button"
@@ -329,7 +333,7 @@ export function ExplorerQuickShortcutsBar({
                     className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-100 hover:border-sky-500/60 hover:text-sky-300"
                   >
                     <Archive className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Escolher .mix...</span>
+                    <span>{t("mixExplorer.shortcuts.chooseMixButton")}</span>
                   </button>
                 </div>
 
@@ -346,7 +350,7 @@ export function ExplorerQuickShortcutsBar({
                   </div>
                 ) : (
                   <p className="text-[11px] text-zinc-500">
-                    Selecione uma pasta, um arquivo .mix ou um favorito abaixo.
+                    {t("mixExplorer.shortcuts.emptyTargetHint")}
                   </p>
                 )}
               </div>
@@ -356,7 +360,7 @@ export function ExplorerQuickShortcutsBar({
                 <div className="space-y-1.5">
                   <span className="flex items-center gap-1 text-[11px] font-medium text-zinc-400">
                     <Star className="h-3 w-3 text-amber-400" />
-                    <span>Selecionar de Favoritos</span>
+                    <span>{t("mixExplorer.shortcuts.selectFromFavorites")}</span>
                   </span>
                   <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-1.5">
                     {favoriteFolders.map((favorite) => {
@@ -398,14 +402,14 @@ export function ExplorerQuickShortcutsBar({
                   htmlFor="quick-shortcut-label-input"
                   className="block text-[11px] font-medium text-zinc-400"
                 >
-                  Rótulo curto
+                  {t("mixExplorer.shortcuts.shortLabel")}
                 </label>
                 <input
                   id="quick-shortcut-label-input"
                   type="text"
                   value={draftLabel}
                   onChange={(event) => setDraftLabel(event.target.value)}
-                  placeholder="Ex.: Mods, Sidec02, Sprites..."
+                  placeholder={t("mixExplorer.shortcuts.shortLabelPlaceholder")}
                   className="w-full rounded border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
                 />
               </div>
@@ -417,14 +421,14 @@ export function ExplorerQuickShortcutsBar({
                 onClick={closeCreateModal}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={draftPath.trim().length === 0}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
-                Adicionar
+                {t("mixExplorer.actions.add")}
               </button>
             </div>
           </form>
@@ -454,7 +458,7 @@ export function ExplorerQuickShortcutsBar({
                 id="quick-shortcut-rename-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Renomear atalho rápido
+                {t("mixExplorer.shortcuts.renameTitle")}
               </h2>
               <button
                 type="button"
@@ -462,7 +466,7 @@ export function ExplorerQuickShortcutsBar({
                   setRenamingShortcut(null);
                   setRenameLabel("");
                 }}
-                aria-label="Fechar"
+                aria-label={t("common.close")}
                 className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
               >
                 <X className="h-3.5 w-3.5" />
@@ -479,7 +483,7 @@ export function ExplorerQuickShortcutsBar({
                   htmlFor="quick-shortcut-rename-input"
                   className="block text-[11px] font-medium text-zinc-400"
                 >
-                  Novo rótulo
+                  {t("mixExplorer.shortcuts.newLabel")}
                 </label>
                 <input
                   id="quick-shortcut-rename-input"
@@ -501,14 +505,14 @@ export function ExplorerQuickShortcutsBar({
                 }}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="submit"
                 disabled={renameLabel.trim().length === 0}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
-                Salvar
+                {t("common.save")}
               </button>
             </div>
           </form>

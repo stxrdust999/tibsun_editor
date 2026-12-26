@@ -1,5 +1,6 @@
 import { FolderOpen, Loader2, PackagePlus, Save, X } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "../../../i18n";
 import {
   mixPack,
   openDirectoryDialog,
@@ -20,6 +21,7 @@ interface MixPackModalProps {
  * - Invokes `mix_pack` and optionally opens the generated archive in the explorer.
  */
 export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
+  const { t } = useTranslation();
   const [inputDirectory, setInputDirectory] = useState("");
   const [outputFilePath, setOutputFilePath] = useState("");
   const [includeLmd, setIncludeLmd] = useState(true);
@@ -37,7 +39,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
   async function handleSelectInputDirectory() {
     setErrorMessage(null);
     const selectedDirectory = await openDirectoryDialog({
-      title: "Selecionar pasta de origem para empacotar",
+      title: t("mixExplorer.packModal.selectSourceDialogTitle"),
       defaultPath: inputDirectory || undefined,
     });
     if (selectedDirectory) setInputDirectory(selectedDirectory);
@@ -47,7 +49,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
   async function handleSelectOutputPath() {
     setErrorMessage(null);
     const selectedPath = await saveFileDialog({
-      title: "Salvar arquivo .mix empacotado",
+      title: t("mixExplorer.packModal.saveTargetDialogTitle"),
       defaultPath: outputFilePath || "custom.mix",
       filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
     });
@@ -57,7 +59,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
   /** Runs `mix_pack` and logs the outcome to the workbench diagnostic panel. */
   async function handlePackArchive() {
     if (!inputDirectory.trim() || !outputFilePath.trim()) {
-      setErrorMessage("Selecione a pasta de origem e o caminho do .mix de destino.");
+      setErrorMessage(t("mixExplorer.packModal.validationRequired"));
       return;
     }
 
@@ -75,7 +77,10 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
       addLog(
         "success",
         "MIX",
-        `Pacote "${outputFilePath.trim()}" criado com ${packedCount} arquivo(s).`,
+        t("mixExplorer.logs.packCreated", {
+          path: outputFilePath.trim(),
+          count: packedCount,
+        }),
       );
 
       if (openAfterPack) await openMixFile(outputFilePath.trim());
@@ -83,7 +88,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
     } catch (error) {
       const message = String(error);
       setErrorMessage(message);
-      addLog("error", "MIX", `Falha ao empacotar .mix: ${message}`);
+      addLog("error", "MIX", t("mixExplorer.logs.packFailed", { error: message }));
     } finally {
       setIsPacking(false);
     }
@@ -94,21 +99,21 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label="Empacotar Pasta para .mix"
+      aria-label={t("mixExplorer.packModal.dialogAria")}
     >
       <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
         {/* modal header - section */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <PackagePlus className="h-4 w-4 text-amber-400" />
-            <span>Empacotar Pasta → .mix</span>
+            <span>{t("mixExplorer.packModal.title")}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={isPacking}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-50"
-            aria-label="Fechar modal"
+            aria-label={t("mixExplorer.packModal.closeAria")}
           >
             <X className="h-4 w-4" />
           </button>
@@ -119,14 +124,14 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
           {/* input directory - field */}
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-zinc-300">
-              Pasta de origem
+              {t("mixExplorer.packModal.sourceFolderLabel")}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={inputDirectory}
                 onChange={(event) => setInputDirectory(event.target.value)}
-                placeholder="Selecione a pasta com os arquivos..."
+                placeholder={t("mixExplorer.packModal.sourceFolderPlaceholder")}
                 className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
               />
               <button
@@ -136,7 +141,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
                 className="inline-flex shrink-0 items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
               >
                 <FolderOpen className="h-3.5 w-3.5" />
-                <span>Pasta</span>
+                <span>{t("mixExplorer.packModal.sourceFolderButton")}</span>
               </button>
             </div>
           </div>
@@ -144,14 +149,14 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
           {/* output mix path - field */}
           <div className="space-y-1.5">
             <label className="block text-xs font-medium text-zinc-300">
-              Arquivo .mix de destino
+              {t("mixExplorer.packModal.targetMixLabel")}
             </label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={outputFilePath}
                 onChange={(event) => setOutputFilePath(event.target.value)}
-                placeholder="Caminho do arquivo .mix..."
+                placeholder={t("mixExplorer.packModal.targetMixPlaceholder")}
                 className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
               />
               <button
@@ -161,7 +166,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
                 className="inline-flex shrink-0 items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
-                <span>Destino</span>
+                <span>{t("mixExplorer.packModal.targetMixButton")}</span>
               </button>
             </div>
           </div>
@@ -178,9 +183,9 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
                 className="mt-0.5 rounded border-zinc-600 bg-zinc-900 accent-amber-500"
               />
               <span>
-                <span className="font-medium">Incluir LMD</span>
+                <span className="font-medium">{t("mixExplorer.packModal.includeLmdLabel")}</span>
                 <span className="block text-[11px] text-zinc-400">
-                  Grava a Local Mix Database para preservar os nomes originais dos arquivos.
+                  {t("mixExplorer.packModal.includeLmdDescription")}
                 </span>
               </span>
             </label>
@@ -195,9 +200,11 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
                 className="mt-0.5 rounded border-zinc-600 bg-zinc-900 accent-amber-500"
               />
               <span>
-                <span className="font-medium">Checksum SHA-1</span>
+                <span className="font-medium">
+                  {t("mixExplorer.packModal.includeChecksumLabel")}
+                </span>
                 <span className="block text-[11px] text-zinc-400">
-                  Adiciona assinatura SHA-1 de integridade no rodapé do arquivo .mix.
+                  {t("mixExplorer.packModal.includeChecksumDescription")}
                 </span>
               </span>
             </label>
@@ -211,7 +218,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
                 disabled={isPacking}
                 className="rounded border-zinc-600 bg-zinc-900 accent-amber-500"
               />
-              <span>Abrir o .mix no explorador após empacotar</span>
+              <span>{t("mixExplorer.packModal.openAfterPackLabel")}</span>
             </label>
           </div>
 
@@ -231,7 +238,7 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
             disabled={isPacking}
             className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
           >
-            Cancelar
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -240,7 +247,11 @@ export function MixPackModal({ isOpen, onClose }: MixPackModalProps) {
             className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isPacking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            <span>{isPacking ? "Empacotando..." : "Empacotar .mix"}</span>
+            <span>
+              {isPacking
+                ? t("mixExplorer.packModal.packing")
+                : t("mixExplorer.packModal.packButton")}
+            </span>
           </button>
         </div>
       </div>

@@ -1,10 +1,11 @@
 import { useEffect } from "react";
 import { AlertTriangle, FileImage } from "lucide-react";
+import { useTranslation } from "../../../i18n";
 
 /** Props for the SHP animation family guard confirmation modal. */
 export interface ShpFamilyAlertModalProps {
   isOpen: boolean;
-  actionVerb: "Salvar" | "Fechar";
+  actionVerb: string;
   currentFileName: string;
   unmodifiedSiblings: string[];
   onCancel: () => void;
@@ -23,6 +24,8 @@ export function ShpFamilyAlertModal({
   onCancel,
   onConfirm,
 }: ShpFamilyAlertModalProps) {
+  const { t } = useTranslation();
+
   /** Closes the modal when the user presses Escape. */
   useEffect(() => {
     if (!isOpen) return;
@@ -38,6 +41,13 @@ export function ShpFamilyAlertModal({
   }, [isOpen, onCancel]);
 
   if (!isOpen) return null;
+
+  const resolvedActionVerb =
+    actionVerb === "Salvar"
+      ? t("common.save")
+      : actionVerb === "Fechar"
+        ? t("common.close")
+        : actionVerb;
 
   return (
     <div
@@ -62,16 +72,15 @@ export function ShpFamilyAlertModal({
               id="shp-family-alert-title"
               className="text-sm font-semibold text-zinc-100"
             >
-              Apenas 1 arquivo do conjunto de animação foi alterado
+              {t("shpStudio.familyAlert.title")}
             </h2>
             <p
               id="shp-family-alert-description"
               className="mt-1 text-xs leading-relaxed text-zinc-400"
             >
-              Somente{" "}
-              <span className="font-mono font-medium text-amber-300">{currentFileName}</span> foi
-              modificado nesta sessão. Os arquivos irmãos abaixo pertencem ao mesmo conjunto SHP e
-              não foram alterados:
+              {t("shpStudio.familyAlert.descriptionBefore")}
+              <span className="font-mono font-medium text-amber-300">{currentFileName}</span>
+              {t("shpStudio.familyAlert.descriptionAfter")}
             </p>
           </div>
         </div>
@@ -93,8 +102,7 @@ export function ShpFamilyAlertModal({
           </div>
 
           <p className="mt-2.5 text-[11px] leading-relaxed text-zinc-500">
-            Em Tiberian Sun, alterar apenas um sprite do conjunto pode causar dessincronização
-            visual nas animações da construção. Deseja continuar mesmo assim?
+            {t("shpStudio.familyAlert.warning")}
           </p>
         </div>
 
@@ -105,14 +113,14 @@ export function ShpFamilyAlertModal({
             onClick={onCancel}
             className="rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-700"
           >
-            Voltar
+            {t("common.back")}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
           >
-            {actionVerb}
+            {resolvedActionVerb}
           </button>
         </div>
       </div>

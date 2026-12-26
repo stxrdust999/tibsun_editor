@@ -7,6 +7,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useTranslation } from "../../../i18n";
 
 /** Props for the top TMP Viewer toolbar. */
 export interface TmpToolbarProps {
@@ -51,6 +52,7 @@ export function TmpToolbar({
   onToggleZ,
   onToggleGrid,
 }: TmpToolbarProps) {
+  const { t } = useTranslation();
   const zoomPercent = Math.round(zoom * 100);
 
   return (
@@ -62,7 +64,12 @@ export function TmpToolbar({
           {fileName}
         </span>
         <span className="shrink-0 rounded border border-zinc-800 bg-zinc-950/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-          {blocksX}×{blocksY} blocos · {tileWidth}×{tileHeight}px
+          {t("tmpViewer.toolbar.dimensions", {
+            blocksX,
+            blocksY,
+            tileWidth,
+            tileHeight,
+          })}
         </span>
         {filePath && (
           <span
@@ -87,7 +94,7 @@ export function TmpToolbar({
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200"
             }`}
-            title="Alternar camada ExtraData (árvores, rochas e bordas acima do losango) [E]"
+            title={t("tmpViewer.toolbar.extraDataTitle")}
           >
             <Layers className="h-3.5 w-3.5" />
             ExtraData
@@ -102,7 +109,7 @@ export function TmpToolbar({
                 ? "bg-sky-500/20 text-sky-300"
                 : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200"
             }`}
-            title="Alternar visualização do Z-Buffer (mapa de profundidade/altura) [Z]"
+            title={t("tmpViewer.toolbar.zBufferTitle")}
           >
             <Mountain className="h-3.5 w-3.5" />
             Z-Buffer
@@ -117,10 +124,10 @@ export function TmpToolbar({
                 ? "bg-amber-500/20 text-amber-300"
                 : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-200"
             }`}
-            title="Alternar overlay da grade isométrica de sub-tiles [G]"
+            title={t("tmpViewer.toolbar.subtileGridTitle")}
           >
             <Grid3x3 className="h-3.5 w-3.5" />
-            Grade de Sub-tiles
+            {t("tmpViewer.toolbar.subtileGridLabel")}
           </button>
         </div>
 
@@ -131,8 +138,8 @@ export function TmpToolbar({
             onClick={onZoomOut}
             disabled={zoom <= 1}
             className="inline-flex h-6 w-6 items-center justify-center rounded text-zinc-300 transition-colors hover:bg-zinc-800 disabled:opacity-40"
-            title="Diminuir zoom"
-            aria-label="Diminuir zoom"
+            title={t("tmpViewer.toolbar.zoomOut")}
+            aria-label={t("tmpViewer.toolbar.zoomOut")}
           >
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
@@ -144,8 +151,8 @@ export function TmpToolbar({
             onClick={onZoomIn}
             disabled={zoom >= 8}
             className="inline-flex h-6 w-6 items-center justify-center rounded text-zinc-300 transition-colors hover:bg-zinc-800 disabled:opacity-40"
-            title="Aumentar zoom"
-            aria-label="Aumentar zoom"
+            title={t("tmpViewer.toolbar.zoomIn")}
+            aria-label={t("tmpViewer.toolbar.zoomIn")}
           >
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
@@ -153,10 +160,10 @@ export function TmpToolbar({
             type="button"
             onClick={onResetView}
             className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-            title="Resetar zoom e posição [0]"
+            title={t("tmpViewer.toolbar.resetViewTitle")}
           >
             <RotateCcw className="h-3 w-3" />
-            Reset
+            {t("tmpViewer.toolbar.resetLabel")}
           </button>
         </div>
       </div>

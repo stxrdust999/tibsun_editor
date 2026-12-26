@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Box, Columns2, FileCode2, FileImage, Home, Map, Package, X } from "lucide-react";
 import { ShpFamilyAlertModal } from "../../features/shp-studio/components/ShpFamilyAlertModal";
 import { findUnmodifiedShpFamilySiblings } from "../../features/shp-studio/utils/shpFamilyGuard";
+import { useTranslation } from "../../i18n";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
 import type { TabItem } from "../../types/ipc";
 import { UnsavedChangesModal } from "./UnsavedChangesModal";
@@ -28,6 +29,8 @@ async function waitForTabSaveHandler(tabId: string, maxFrames = 20): Promise<boo
  * with dirty-state indicators, middle-click closing, and SHP animation-set close guards.
  */
 export function TabBar() {
+  const { t } = useTranslation();
+
   const tabs = useWorkbenchStore((state) => state.tabs);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
   const setActiveTab = useWorkbenchStore((state) => state.setActiveTab);
@@ -118,6 +121,13 @@ export function TabBar() {
     await proceedToCloseTab(targetTab);
   };
 
+  /** Resolves reactive localized titles for built-in shell tabs. */
+  const resolveTabTitle = (tab: TabItem): string => {
+    if (tab.kind === "welcome") return t("workbench.tabs.welcome");
+    if (tab.kind === "mod-project") return t("workbench.tabs.modProject");
+    return tab.title;
+  };
+
   return (
     <>
       <header className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 bg-zinc-950 select-none">
@@ -125,6 +135,7 @@ export function TabBar() {
         <div className="flex h-full min-w-0 flex-1 items-center overflow-x-auto">
           {tabs.map((tab) => {
             const isActive = tab.id === activeTabId;
+            const displayTitle = resolveTabTitle(tab);
             return (
               <div
                 key={tab.id}
@@ -167,18 +178,18 @@ export function TabBar() {
                   <FileImage className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                 )}
 
-                <span className="truncate font-medium">{tab.title}</span>
+                <span className="truncate font-medium">{displayTitle}</span>
 
                 {tab.dirty && (
                   <span
-                    title="Alterações não salvas"
+                    title={t("workbench.tabs.unsavedChangesTooltip")}
                     className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
                   />
                 )}
 
                 <button
                   type="button"
-                  aria-label={`Fechar aba ${tab.title}`}
+                  aria-label={t("workbench.tabs.closeTabAria", { title: displayTitle })}
                   onClick={(event) => {
                     event.stopPropagation();
                     void handleRequestCloseTab(tab);
@@ -196,11 +207,11 @@ export function TabBar() {
       {/* unsaved changes close guard - component */}
       <UnsavedChangesModal
         isOpen={pendingUnsavedTab !== null}
-        title="Salvar alterações antes de fechar?"
-        description="A aba abaixo possui alterações não salvas que serão perdidas se você não salvá-las."
-        itemNames={pendingUnsavedTab ? [pendingUnsavedTab.title] : []}
-        confirmSaveLabel="Salvar"
-        discardLabel="Descartar alterações"
+        title={t("workbench.tabs.unsavedTitle")}
+        description={t("workbench.tabs.unsavedDescription")}
+        itemNames={pendingUnsavedTab ? [resolveTabTitle(pendingUnsavedTab)] : []}
+        confirmSaveLabel={t("common.save")}
+        discardLabel={t("workbench.tabs.discardChanges")}
         isSaving={isSavingTab}
         onSave={() => void handleSaveAndClosePendingTab()}
         onDiscard={() => void handleDiscardAndClosePendingTab()}
@@ -212,7 +223,7 @@ export function TabBar() {
       {/* shp animation family close guard - component */}
       <ShpFamilyAlertModal
         isOpen={pendingCloseAlert !== null}
-        actionVerb="Fechar"
+        actionVerb={t("workbench.tabs.familyAlertAction")}
         currentFileName={pendingCloseAlert?.fileName ?? ""}
         unmodifiedSiblings={pendingCloseAlert?.unmodifiedSiblings ?? []}
         onCancel={() => setPendingCloseAlert(null)}

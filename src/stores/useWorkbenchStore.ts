@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { tStatic } from "../i18n";
 import { iniClose, shpClose, tmpClose, vxlClose } from "../services/tauri/commands";
 import type {
   ActivitySection,
@@ -94,7 +95,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   tabs: [
     {
       id: WELCOME_TAB_ID,
-      title: "Início",
+      title: tStatic("workbench.tabs.welcome"),
       kind: "welcome",
       dirty: false,
     },
@@ -117,7 +118,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       timestamp: formatTimestamp(),
       level: "info",
       source: "Workbench",
-      message: "TibSun Editor inicializado. Use Ctrl+P para busca rápida ou abra um arquivo .mix/.shp.",
+      message: tStatic("workbench.store.bootLog"),
     },
   ],
 
@@ -150,7 +151,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
     const modProjectTab: TabItem = {
       id: MOD_PROJECT_TAB_ID,
-      title: "Projeto de Mod",
+      title: tStatic("workbench.tabs.modProject"),
       kind: "mod-project",
       dirty: false,
     };
@@ -432,7 +433,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().addLog(
           "warning",
           "SHP",
-          `Não foi possível liberar o SHP #${targetTab.shpId}: ${String(error)}`,
+          tStatic("workbench.store.closeShpWarning", {
+            id: targetTab.shpId,
+            error: String(error),
+          }),
         );
       }
     }
@@ -447,7 +451,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().addLog(
           "warning",
           "INI",
-          `Não foi possível liberar o INI #${targetTab.iniId}: ${String(error)}`,
+          tStatic("workbench.store.closeIniWarning", {
+            id: targetTab.iniId,
+            error: String(error),
+          }),
         );
       }
     }
@@ -459,7 +466,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().addLog(
           "warning",
           "VXL",
-          `Não foi possível liberar o VXL #${targetTab.vxlId}: ${String(error)}`,
+          tStatic("workbench.store.closeVxlWarning", {
+            id: targetTab.vxlId,
+            error: String(error),
+          }),
         );
       }
     }
@@ -471,7 +481,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         get().addLog(
           "warning",
           "TMP",
-          `Não foi possível liberar o TMP #${targetTab.tmpId}: ${String(error)}`,
+          tStatic("workbench.store.closeTmpWarning", {
+            id: targetTab.tmpId,
+            error: String(error),
+          }),
         );
       }
     }
@@ -494,7 +507,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           tabs: [
             {
               id: WELCOME_TAB_ID,
-              title: "Início",
+              title: tStatic("workbench.tabs.welcome"),
               kind: "welcome",
               dirty: false,
             },

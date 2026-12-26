@@ -1,0 +1,40 @@
+/** INI Editor translations in Portuguese (Brazil). */
+export const iniEditorPtBr = {
+  notFound: "Documento INI #{iniId} não encontrado na sessão atual.",
+  dialogs: {
+    saveTitle: "Salvar arquivo INI",
+    saveAsTitle: "Salvar arquivo INI como...",
+    iniFilterName: "Tiberian Sun INI",
+  },
+  logs: {
+    validateFailed: 'Falha ao validar "{name}": {error}',
+    savedToMix: 'Entrada "{name}" salva em "{mixName}".',
+    savedToDisk: 'Arquivo "{name}" salvo em disco.',
+    saveError: 'Erro ao salvar "{name}": {error}',
+    assetOpened: 'Asset "{name}" aberto via Ctrl+Click.',
+    vxlOpened: 'Modelo 3D "{name}" aberto via Ctrl+Click.',
+    assetNotFound: 'Asset "{name}" não encontrado no VFS ou MIX aberto: {error}',
+  },
+  toolbar: {
+    unsavedChanges: "Alterações não salvas",
+    ctrlClickHint: "Ctrl+Click em Image/Cameo para abrir asset",
+    noErrors: "Sem erros",
+    validationErrors: "Erros de validação",
+    validationWarnings: "Avisos de validação",
+    validateNow: "Validar agora",
+    validateNowTitle: "Executar validação cruzada de referências e Frame Budget",
+    saveIni: "Salvar .ini",
+    saveIniTitle: "Salvar arquivo INI (Ctrl+S)",
+    saveIniAsTitle: "Salvar arquivo INI como novo arquivo em disco (Ctrl+Shift+S)",
+  },
+  outline: {
+    sectionsTitle: "Seções",
+    filterPlaceholder: "Filtrar [Seção]...",
+    clearFilterAria: "Limpar filtro de seções",
+    emptySections: "Nenhuma seção [...] encontrada.",
+    emptyFilteredSections: "Nenhuma seção corresponde ao filtro.",
+    jumpToSectionTitle: "Ir para [{name}] (linhas {startLine}–{endLine})",
+    diagnosticsTitle: "Diagnósticos",
+    noDiagnostics: "Nenhum problema detectado neste arquivo.",
+  },
+} as const;

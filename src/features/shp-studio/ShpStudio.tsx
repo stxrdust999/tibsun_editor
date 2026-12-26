@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from '../../i18n';
 import { openFileDialog } from '../../services/tauri/commands';
 import { usePaletteStore } from '../../stores/usePaletteStore';
 import { useWorkbenchStore } from '../../stores/useWorkbenchStore';
 import type { RgbTuple, ShpCompressionMode } from '../../types/ipc';
+import { useSettingsStore } from '../settings/useSettingsStore';
 import { ContextualInspector } from './components/ContextualInspector';
 import { FrameTimeline } from './components/FrameTimeline';
 import { PixelCanvas } from './components/PixelCanvas';
@@ -33,6 +35,7 @@ const EMPTY_MODIFIED_SHP_NAMES: readonly string[] = [];
  * and 4th-zone Contextual Inspector (Live Preview 1:1/2:1, 256-color Palette, Cameo Studio).
  */
 export function ShpStudio({ shpId }: ShpStudioProps) {
+  const { t } = useTranslation();
   const {
     shpInfo,
     activeFrameIndex,
@@ -74,8 +77,8 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   const [activeTool, setActiveTool] = useState<DrawingTool>('pencil');
   const [primaryColorIndex, setPrimaryColorIndex] = useState(16);
   const [secondaryColorIndex, setSecondaryColorIndex] = useState(0);
-  const [zoom, setZoom] = useState(6);
-  const [gridOverride, setGridOverride] = useState<boolean | null>(null);
+  const [zoom, setZoom] = useState(() => useSettingsStore.getState().defaultShpZoom);
+  const [showGrid, setShowGrid] = useState(() => useSettingsStore.getState().defaultShpGridVisible);
   const [onionSkin, setOnionSkin] = useState(false);
   const [showPairedShadow, setShowPairedShadow] = useState(true);
   const [background, setBackground] = useState<PreviewBackground>('checker');
@@ -141,9 +144,6 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
     setLivePreviewPixels(activeFramePixels);
     setLiveRevision((previous) => previous + 1);
   }, [activeFrameIndex, activeFramePixels]);
-
-  /** Computes effective pixel grid visibility (auto-active at >= 400% zoom unless overridden). */
-  const showGrid = gridOverride !== null ? gridOverride : zoom >= 4;
 
   const paletteColors = activePalette?.colors ?? FALLBACK_PALETTE_COLORS;
   const paletteRgba = useMemo(
@@ -236,11 +236,11 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
   const handleLoadPaletteFromDisk = useCallback(async (): Promise<void> => {
     const selected = await openFileDialog({
-      title: 'Carregar Paleta (.pal)',
-      filters: [{ name: 'Paleta Westwood / JASC', extensions: ['pal'] }],
+      title: t('shpStudio.dialogs.loadPaletteTitle'),
+      filters: [{ name: t('shpStudio.dialogs.paletteFilterName'), extensions: ['pal'] }],
     });
     if (typeof selected === 'string') await loadPaletteFile(selected);
-  }, [loadPaletteFile]);
+  }, [loadPaletteFile, t]);
 
   const handleZoomIn = (): void => {
     setZoom((previous) => Math.min(32, Math.round(previous * 1.5 * 10) / 10));
@@ -253,7 +253,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   if (!shpInfo) {
     return (
       <div className="flex flex-1 items-center justify-center bg-zinc-950 text-sm text-zinc-400">
-        Documento SHP #{shpId} não encontrado na sessão atual.
+        {t('shpStudio.notFound', { shpId })}
       </div>
     );
   }
@@ -290,8 +290,8 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
           onExportPng={() => void exportPngFrames()}
           onZoomIn={handleZoomIn}
           onZoomOut={handleZoomOut}
-          onZoomReset={() => setZoom(4)}
-          onToggleGrid={() => setGridOverride(!showGrid)}
+          onZoomReset={() => setZoom(useSettingsStore.getState().defaultShpZoom)}
+          onToggleGrid={() => setShowGrid((previous) => !previous)}
           onToggleOnionSkin={() => setOnionSkin((previous) => !previous)}
           onTogglePairedShadow={() => setShowPairedShadow((previous) => !previous)}
         />
@@ -360,7 +360,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
         livePixels={livePreviewPixels}
         liveRevision={liveRevision}
         frameBuffers={frameBuffers}
-        paletteName={activePalette?.name ?? 'Padrão'}
+        paletteName={activePalette?.name ?? t('shpStudio.defaultPaletteName')}
         paletteColors={paletteColors}
         paletteRgba={paletteRgba}
         remapRgb={remapColor}
@@ -380,7 +380,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
       {/* shp animation family alert - modal */}
       <ShpFamilyAlertModal
         isOpen={pendingSaveSiblings !== null}
-        actionVerb="Salvar"
+        actionVerb={t('common.save')}
         currentFileName={shpInfo.name}
         unmodifiedSiblings={pendingSaveSiblings ?? []}
         onCancel={() => setPendingSaveSiblings(null)}

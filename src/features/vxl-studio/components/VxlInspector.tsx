@@ -11,6 +11,7 @@ import {
   SkipBack,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from '../../../i18n';
 import { REMAP_PRESETS } from '../../../stores/usePaletteStore';
 import type {
   PaletteSummaryDto,
@@ -85,6 +86,7 @@ export function VxlInspector({
   onSelectRemap,
   onSelectColorIndex,
 }: VxlInspectorProps) {
+  const { t, locale } = useTranslation();
   const [hoveredPaletteIndex, setHoveredPaletteIndex] = useState<number | null>(null);
 
   const inspectedIndex = hoveredPaletteIndex ?? selectedColorIndex;
@@ -109,7 +111,7 @@ export function VxlInspector({
           <div className="flex items-center gap-1.5">
             <Layers className="h-3.5 w-3.5 text-amber-400" />
             <h3 className="text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-              Seções do Modelo ({sections.length})
+              {t('vxlStudio.inspector.sectionsTitle', { count: sections.length })}
             </h3>
           </div>
         </div>
@@ -134,16 +136,27 @@ export function VxlInspector({
                 >
                   <span className="flex items-center gap-1.5 truncate font-medium">
                     <Box className="h-3 w-3 shrink-0 text-amber-400/80" />
-                    <span className="truncate">{section.name || `Seção #${section.index}`}</span>
+                    <span className="truncate">
+                      {section.name || t('vxlStudio.inspector.sectionFallback', { index: section.index })}
+                    </span>
                   </span>
                   <span className="font-mono text-[10px] text-zinc-400">
-                    {section.cx}×{section.cy}×{section.cz} · {section.voxelCount.toLocaleString('pt-BR')} voxels
+                    {t('vxlStudio.inspector.sectionMeta', {
+                      cx: section.cx,
+                      cy: section.cy,
+                      cz: section.cz,
+                      voxels: section.voxelCount.toLocaleString(locale),
+                    })}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  title={isHidden ? 'Mostrar seção no viewport 3D' : 'Ocultar seção no viewport 3D'}
+                  title={
+                    isHidden
+                      ? t('vxlStudio.inspector.showSectionTitle')
+                      : t('vxlStudio.inspector.hideSectionTitle')
+                  }
                   onClick={() => onToggleSectionVisibility(section.index)}
                   className={`rounded p-1 transition-colors ${
                     isHidden
@@ -165,7 +178,7 @@ export function VxlInspector({
           <div className="flex items-center gap-1.5">
             <Film className="h-3.5 w-3.5 text-emerald-400" />
             <h3 className="text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-              Animação .HVA
+              {t('vxlStudio.inspector.hvaTitle')}
             </h3>
           </div>
           {hasHva && (
@@ -189,12 +202,12 @@ export function VxlInspector({
                 }`}
               >
                 {isPlayingHva ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                <span>{isPlayingHva ? 'Pausar' : 'Reproduzir'}</span>
+                <span>{isPlayingHva ? t('vxlStudio.inspector.pause') : t('vxlStudio.inspector.play')}</span>
               </button>
 
               <button
                 type="button"
-                title="Voltar ao frame 0"
+                title={t('vxlStudio.inspector.resetFrameTitle')}
                 onClick={() => onChangeHvaFrame(0)}
                 className="rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700"
               >
@@ -202,7 +215,7 @@ export function VxlInspector({
               </button>
 
               <select
-                aria-label="FPS da animação HVA"
+                aria-label={t('vxlStudio.inspector.hvaFpsAria')}
                 value={hvaFps}
                 onChange={(event) => onChangeHvaFps(Number(event.target.value))}
                 className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 font-mono text-[10px] text-zinc-200 focus:border-amber-500 focus:outline-none"
@@ -232,13 +245,15 @@ export function VxlInspector({
               className="flex w-full items-center justify-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[10px] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
             >
               <FolderOpen className="h-3 w-3" />
-              <span>Trocar arquivo .hva</span>
+              <span>{t('vxlStudio.inspector.changeHva')}</span>
             </button>
           </div>
         ) : (
           <div className="space-y-2">
             <p className="text-[11px] leading-relaxed text-zinc-400">
-              Nenhum arquivo <span className="font-mono text-zinc-300">.hva</span> vinculado a este modelo.
+              {t('vxlStudio.inspector.noHvaPrefix')}{' '}
+              <span className="font-mono text-zinc-300">.hva</span>{' '}
+              {t('vxlStudio.inspector.noHvaSuffix')}
             </p>
             <button
               type="button"
@@ -246,7 +261,7 @@ export function VxlInspector({
               className="flex w-full items-center justify-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700"
             >
               <Film className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Carregar .hva</span>
+              <span>{t('vxlStudio.inspector.loadHva')}</span>
             </button>
           </div>
         )}
@@ -258,13 +273,13 @@ export function VxlInspector({
           <div className="flex items-center gap-1.5 truncate">
             <Palette className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <h3 className="truncate text-[11px] font-semibold tracking-wide text-zinc-300 uppercase">
-              Paleta ({paletteName})
+              {t('vxlStudio.inspector.paletteTitle', { name: paletteName })}
             </h3>
           </div>
           <button
             type="button"
             onClick={onLoadPaletteFile}
-            title="Carregar arquivo .pal (Westwood ou JASC-PAL)"
+            title={t('vxlStudio.inspector.loadPaletteTitle')}
             className="flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
           >
             <FolderOpen className="h-3 w-3" />
@@ -276,7 +291,7 @@ export function VxlInspector({
         {palettes.length > 1 && (
           <div className="mb-2">
             <select
-              aria-label="Selecionar paleta carregada"
+              aria-label={t('vxlStudio.inspector.selectPaletteAria')}
               value={activePaletteId ?? ''}
               onChange={(event) => {
                 const parsedId = Number(event.target.value);
@@ -296,7 +311,7 @@ export function VxlInspector({
         {/* faction remap selector - section */}
         <div className="mb-2 border-b border-zinc-800/80 pb-2">
           <div className="mb-1 flex items-center justify-between">
-            <span className="text-[10px] text-zinc-400">Facção / Remap (16..31)</span>
+            <span className="text-[10px] text-zinc-400">{t('vxlStudio.inspector.remapLabel')}</span>
           </div>
           <div className="grid grid-cols-5 gap-1">
             {REMAP_PRESETS.map((preset) => {
@@ -336,10 +351,10 @@ export function VxlInspector({
                     : rgbToHex(resolveVoxelRgb(selectedColorIndex, paletteColors, remapColor)),
               }}
             />
-            <span>Cor #{selectedColorIndex}</span>
+            <span>{t('vxlStudio.inspector.selectedColor', { index: selectedColorIndex })}</span>
           </span>
           <span className="text-zinc-400">
-            #{inspectedIndex} {inspectedIndex === 0 ? 'VAZIO' : inspectedHex}
+            #{inspectedIndex} {inspectedIndex === 0 ? t('vxlStudio.inspector.emptyColor') : inspectedHex}
             {inspectedIndex >= 16 && inspectedIndex <= 31 && (
               <span className="ml-1 text-amber-400">[REMAP]</span>
             )}
@@ -365,8 +380,10 @@ export function VxlInspector({
                 disabled={isTransparent}
                 title={
                   isTransparent
-                    ? '#0 — Transparente (não usado em voxels sólidos)'
-                    : `#${colorIndex} — ${hex}${isRemapRange ? ' (Remap Facção)' : ''}`
+                    ? t('vxlStudio.inspector.transparentTooltip')
+                    : isRemapRange
+                      ? t('vxlStudio.inspector.colorTooltipRemap', { index: colorIndex, hex })
+                      : t('vxlStudio.inspector.colorTooltip', { index: colorIndex, hex })
                 }
                 onMouseEnter={() => setHoveredPaletteIndex(colorIndex)}
                 onClick={() => {
@@ -392,8 +409,8 @@ export function VxlInspector({
         </div>
 
         <div className="mt-1.5 flex items-center justify-between text-[10px] text-zinc-500">
-          <span>#0: Reservado</span>
-          <span className="text-amber-400/80">#16..#31: Faixa Remap</span>
+          <span>{t('vxlStudio.inspector.legendReserved')}</span>
+          <span className="text-amber-400/80">{t('vxlStudio.inspector.legendRemap')}</span>
         </div>
       </section>
     </aside>

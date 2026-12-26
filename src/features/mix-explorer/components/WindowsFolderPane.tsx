@@ -39,6 +39,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { type TranslationKey, useTranslation } from "../../../i18n";
 import {
   fsCopyFiles,
   fsDeleteFiles,
@@ -119,15 +120,30 @@ export type NormalizedExplorerDragPayload =
 
 interface ExplorerSortOption {
   id: ExplorerSortField;
-  label: string;
-  ascHint: string;
-  descHint: string;
+  labelKey: TranslationKey;
+  ascHintKey: TranslationKey;
+  descHintKey: TranslationKey;
 }
 
 const EXPLORER_SORT_OPTIONS: ExplorerSortOption[] = [
-  { id: "name", label: "Nome", ascHint: "A–Z", descHint: "Z–A" },
-  { id: "size", label: "Tam.", ascHint: "menor → maior", descHint: "maior → menor" },
-  { id: "kind", label: "Tipo", ascHint: "A–Z", descHint: "Z–A" },
+  {
+    id: "name",
+    labelKey: "mixExplorer.sort.nameLabel",
+    ascHintKey: "mixExplorer.sort.alphaAsc",
+    descHintKey: "mixExplorer.sort.alphaDesc",
+  },
+  {
+    id: "size",
+    labelKey: "mixExplorer.sort.sizeLabel",
+    ascHintKey: "mixExplorer.sort.sizeAsc",
+    descHintKey: "mixExplorer.sort.sizeDesc",
+  },
+  {
+    id: "kind",
+    labelKey: "mixExplorer.sort.kindLabel",
+    ascHintKey: "mixExplorer.sort.alphaAsc",
+    descHintKey: "mixExplorer.sort.alphaDesc",
+  },
 ];
 
 interface ExplorerSortControlProps {
@@ -146,19 +162,24 @@ export function ExplorerSortControl({
   sortDirection,
   onToggleSort,
 }: ExplorerSortControlProps) {
+  const { t } = useTranslation();
+
   return (
     <TooltipProvider delay={2500}>
       <div
         className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-800 bg-zinc-900/90 p-0.5"
         role="group"
-        aria-label="Ordenar entradas"
+        aria-label={t("mixExplorer.sort.groupAria")}
       >
         {EXPLORER_SORT_OPTIONS.map((option) => {
           const isActive = sortField === option.id;
-          const directionLabel = sortDirection === "asc" ? option.ascHint : option.descHint;
+          const label = t(option.labelKey);
+          const ascHint = t(option.ascHintKey);
+          const descHint = t(option.descHintKey);
+          const directionLabel = sortDirection === "asc" ? ascHint : descHint;
           const tooltipText = isActive
-            ? `Ordenado por ${option.label} (${directionLabel}) — clique novamente para inverter`
-            : `Ordenar por ${option.label} (${option.ascHint}) — clique novamente para inverter`;
+            ? t("mixExplorer.sort.activeTooltip", { label, direction: directionLabel })
+            : t("mixExplorer.sort.inactiveTooltip", { label, direction: ascHint });
 
           return (
             <Tooltip key={option.id}>
@@ -174,7 +195,7 @@ export function ExplorerSortControl({
                         : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                     }`}
                   >
-                    <span>{option.label}</span>
+                    <span>{label}</span>
                     {isActive &&
                       (sortDirection === "asc" ? (
                         <ArrowUp className="h-2.5 w-2.5 shrink-0" />
@@ -376,6 +397,7 @@ export function WindowsFolderPane({
   onGoBack,
   onGoForward,
 }: WindowsFolderPaneProps) {
+  const { t } = useTranslation();
   const gameDir = useGameStore((state) => state.gameDir);
   const openMixFile = useMixStore((state) => state.openMixFile);
   const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
@@ -462,12 +484,16 @@ export function WindowsFolderPane({
       } catch (error) {
         const message = String(error);
         setErrorMessage(message);
-        addLog("error", "Pasta", `Falha ao listar "${targetPath}": ${message}`);
+        addLog(
+          "error",
+          t("mixExplorer.logs.folderCategory"),
+          t("mixExplorer.logs.listFolderFailed", { path: targetPath, error: message }),
+        );
       } finally {
         setIsLoading(false);
       }
     },
-    [addLog, onPathChange],
+    [addLog, onPathChange, t],
   );
 
   /** Loads the initial directory or reacts to external `initialPath` updates. */
@@ -520,7 +546,7 @@ export function WindowsFolderPane({
   /** Opens a native directory picker to navigate to any host folder. */
   async function handleChooseFolder() {
     const chosenDir = await openDirectoryDialog({
-      title: "Abrir pasta do Windows",
+      title: t("mixExplorer.toolbar.openFolderDialogTitle"),
       defaultPath: currentPath ?? gameDir ?? undefined,
     });
     if (!chosenDir) return;
@@ -530,7 +556,7 @@ export function WindowsFolderPane({
   /** Opens a `.mix` archive via file picker directly inside this pane when supported. */
   async function handleChooseMixFile() {
     const selectedFiles = await openFileDialog({
-      title: "Abrir arquivo .mix",
+      title: t("mixExplorer.header.openMixTitle"),
       multiple: false,
       defaultPath: currentPath ?? gameDir ?? undefined,
       filters: [{ name: "Westwood MIX", extensions: ["mix"] }],
@@ -632,10 +658,19 @@ export function WindowsFolderPane({
         addLog(
           "success",
           "SHP",
-          `Sprite "${shpInfo.name}" aberto (${shpInfo.width}×${shpInfo.height}, ${shpInfo.frameCount} frame(s)).`,
+          t("mixExplorer.logs.shpOpened", {
+            name: shpInfo.name,
+            width: shpInfo.width,
+            height: shpInfo.height,
+            frames: shpInfo.frameCount,
+          }),
         );
       } catch (error) {
-        addLog("error", "SHP", `Falha ao abrir "${entry.name}": ${String(error)}`);
+        addLog(
+          "error",
+          "SHP",
+          t("mixExplorer.logs.openFileFailed", { name: entry.name, error: String(error) }),
+        );
       } finally {
         setIsBusyAction(false);
       }
@@ -650,10 +685,17 @@ export function WindowsFolderPane({
         addLog(
           "success",
           "INI",
-          `Configuração "${iniInfo.name}" aberta (${iniInfo.sections.length} seções).`,
+          t("mixExplorer.logs.iniOpened", {
+            name: iniInfo.name,
+            sections: iniInfo.sections.length,
+          }),
         );
       } catch (error) {
-        addLog("error", "INI", `Falha ao abrir "${entry.name}": ${String(error)}`);
+        addLog(
+          "error",
+          "INI",
+          t("mixExplorer.logs.openFileFailed", { name: entry.name, error: String(error) }),
+        );
       } finally {
         setIsBusyAction(false);
       }
@@ -666,13 +708,24 @@ export function WindowsFolderPane({
         const vxlInfo = await vxlOpenFile(entry.path);
         await applyAutoPalette(vxlInfo.name, 0, 0);
         openVxlTab(vxlInfo);
+        const hvaSuffix = vxlInfo.hasHva
+          ? t("mixExplorer.logs.vxlHvaSuffix", { frames: vxlInfo.hvaFrameCount })
+          : "";
         addLog(
           "success",
           "VXL",
-          `Modelo "${vxlInfo.name}" aberto (${vxlInfo.sections.length} seção(ões)${vxlInfo.hasHva ? `, HVA ${vxlInfo.hvaFrameCount} frame(s)` : ""}).`,
+          t("mixExplorer.logs.vxlOpened", {
+            name: vxlInfo.name,
+            sections: vxlInfo.sections.length,
+            hvaSuffix,
+          }),
         );
       } catch (error) {
-        addLog("error", "VXL", `Falha ao abrir "${entry.name}": ${String(error)}`);
+        addLog(
+          "error",
+          "VXL",
+          t("mixExplorer.logs.openFileFailed", { name: entry.name, error: String(error) }),
+        );
       } finally {
         setIsBusyAction(false);
       }
@@ -688,17 +741,30 @@ export function WindowsFolderPane({
         addLog(
           "success",
           "TMP",
-          `Terreno "${tmpInfo.name}" aberto (${tmpInfo.blocksX}×${tmpInfo.blocksY}, ${tmpInfo.tileCount} sub-tile(s)).`,
+          t("mixExplorer.logs.tmpOpened", {
+            name: tmpInfo.name,
+            blocksX: tmpInfo.blocksX,
+            blocksY: tmpInfo.blocksY,
+            tiles: tmpInfo.tileCount,
+          }),
         );
       } catch (error) {
-        addLog("error", "TMP", `Falha ao abrir "${entry.name}": ${String(error)}`);
+        addLog(
+          "error",
+          "TMP",
+          t("mixExplorer.logs.openFileFailed", { name: entry.name, error: String(error) }),
+        );
       } finally {
         setIsBusyAction(false);
       }
       return;
     }
 
-    addLog("info", "Pasta", `Arquivo "${entry.name}" pronto para arrastar para um .mix.`);
+    addLog(
+      "info",
+      t("mixExplorer.logs.folderCategory"),
+      t("mixExplorer.logs.fileReadyToDrag", { name: entry.name }),
+    );
   }
 
   /** Serializes either the multi-file selection or the single dragged file into the transfer payload. */
@@ -755,17 +821,27 @@ export function WindowsFolderPane({
         addLog(
           "success",
           "MIX",
-          `Entrada "${payload.entries[0].name}" extraída para "${currentPath}".`,
+          t("mixExplorer.logs.entryExtracted", {
+            name: payload.entries[0].name,
+            path: currentPath,
+          }),
         );
       else
         addLog(
           "success",
           "MIX",
-          `${extractedCount} entrada(s) extraída(s) para "${currentPath}".`,
+          t("mixExplorer.logs.entriesExtractedBatch", {
+            count: extractedCount,
+            path: currentPath,
+          }),
         );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "MIX", `Falha ao extrair entrada(s): ${String(error)}`);
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.entriesExtractBatchFailed", { error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -813,8 +889,8 @@ export function WindowsFolderPane({
     });
     addLog(
       "info",
-      "Pasta",
-      `${regularFiles.length} arquivo(s) copiado(s) para a área de transferência.`,
+      t("mixExplorer.logs.folderCategory"),
+      t("mixExplorer.logs.filesCopiedClipboard", { count: regularFiles.length }),
     );
   }
 
@@ -829,12 +905,19 @@ export function WindowsFolderPane({
       const createdPaths = await fsDuplicateFiles(regularFiles.map((file) => file.path));
       addLog(
         "success",
-        "Pasta",
-        `${createdPaths.length} cópia(s) criada(s) em "${currentPath}".`,
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.filesDuplicated", {
+          count: createdPaths.length,
+          path: currentPath,
+        }),
       );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "Pasta", `Falha ao duplicar arquivo(s): ${String(error)}`);
+      addLog(
+        "error",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.filesDuplicateFailed", { error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -849,10 +932,18 @@ export function WindowsFolderPane({
         files.map((file) => file.path),
         currentPath,
       );
-      addLog("success", "Pasta", `${copiedCount} arquivo(s) colado(s) em "${currentPath}".`);
+      addLog(
+        "success",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.filesPasted", { count: copiedCount, path: currentPath }),
+      );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "Pasta", `Falha ao colar arquivo(s): ${String(error)}`);
+      addLog(
+        "error",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.filesPasteFailed", { error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -874,12 +965,19 @@ export function WindowsFolderPane({
           );
           addLog(
             "success",
-            "Pasta",
-            `${createdPaths.length} cópia(s) criada(s) em "${currentPath}".`,
+            t("mixExplorer.logs.folderCategory"),
+            t("mixExplorer.logs.filesDuplicated", {
+              count: createdPaths.length,
+              path: currentPath,
+            }),
           );
           await loadDirectory(currentPath);
         } catch (error) {
-          addLog("error", "Pasta", `Falha ao duplicar arquivo(s): ${String(error)}`);
+          addLog(
+            "error",
+            t("mixExplorer.logs.folderCategory"),
+            t("mixExplorer.logs.filesDuplicateFailed", { error: String(error) }),
+          );
         } finally {
           setIsBusyAction(false);
         }
@@ -913,11 +1011,15 @@ export function WindowsFolderPane({
       addLog(
         "success",
         "MIX",
-        `${extractedCount} entrada(s) colada(s) em "${currentPath}".`,
+        t("mixExplorer.logs.mixEntriesPasted", { count: extractedCount, path: currentPath }),
       );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "MIX", `Falha ao colar entrada(s) do MIX: ${String(error)}`);
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.mixEntriesPasteFailed", { error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -942,10 +1044,24 @@ export function WindowsFolderPane({
     setIsBusyAction(true);
     try {
       await fsRenameEntry(targetEntry.path, trimmedName);
-      addLog("success", "Pasta", `"${targetEntry.name}" renomeado para "${trimmedName}".`);
+      addLog(
+        "success",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.diskEntryRenamed", {
+          oldName: targetEntry.name,
+          newName: trimmedName,
+        }),
+      );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "Pasta", `Falha ao renomear "${targetEntry.name}": ${String(error)}`);
+      addLog(
+        "error",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.diskEntryRenameFailed", {
+          name: targetEntry.name,
+          error: String(error),
+        }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -1014,12 +1130,16 @@ export function WindowsFolderPane({
       const deletedCount = await fsDeleteFiles(filesToDelete.map((file) => file.path));
       addLog(
         "success",
-        "Pasta",
-        `${deletedCount} arquivo(s) excluído(s) de "${currentPath}".`,
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.diskFilesDeleted", { count: deletedCount, path: currentPath }),
       );
       await loadDirectory(currentPath);
     } catch (error) {
-      addLog("error", "Pasta", `Falha ao excluir arquivo(s): ${String(error)}`);
+      addLog(
+        "error",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.diskFilesDeleteFailed", { error: String(error) }),
+      );
     } finally {
       setIsBusyAction(false);
     }
@@ -1044,7 +1164,7 @@ export function WindowsFolderPane({
             className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-50"
           >
             <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
-            <span>Abrir pasta...</span>
+            <span>{t("mixExplorer.toolbar.openFolderButton")}</span>
           </button>
 
           {gameDir && (
@@ -1052,11 +1172,11 @@ export function WindowsFolderPane({
               type="button"
               onClick={() => loadDirectory(gameDir)}
               disabled={isLoading || isBusyAction}
-              title={`Ir para Pasta do TS (${gameDir})`}
+              title={t("mixExplorer.gameDir.goToFolderTitle", { path: gameDir })}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
             >
               <Gamepad2 className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Pasta do TS</span>
+              <span>{t("mixExplorer.gameDir.shortLabel")}</span>
             </button>
           )}
 
@@ -1065,11 +1185,11 @@ export function WindowsFolderPane({
               type="button"
               onClick={handleChooseMixFile}
               disabled={isLoading || isBusyAction}
-              title="Abrir arquivo .mix neste painel"
+              title={t("mixExplorer.toolbar.openMixInPaneTitle")}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] font-medium text-zinc-300 hover:border-zinc-700 hover:text-amber-300 disabled:opacity-50"
             >
               <Archive className="h-3.5 w-3.5 text-sky-400" />
-              <span>Abrir .mix</span>
+              <span>{t("mixExplorer.empty.openMixButton")}</span>
             </button>
           )}
 
@@ -1089,8 +1209,8 @@ export function WindowsFolderPane({
             type="button"
             onClick={onGoBack}
             disabled={!canGoBack || isLoading || isBusyAction}
-            title="Voltar"
-            aria-label="Voltar"
+            title={t("common.back")}
+            aria-label={t("common.back")}
             className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -1100,8 +1220,8 @@ export function WindowsFolderPane({
             type="button"
             onClick={onGoForward}
             disabled={!canGoForward || isLoading || isBusyAction}
-            title="Avançar"
-            aria-label="Avançar"
+            title={t("mixExplorer.toolbar.forward")}
+            aria-label={t("mixExplorer.toolbar.forward")}
             className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
           >
             <ArrowRight className="h-3.5 w-3.5" />
@@ -1113,8 +1233,8 @@ export function WindowsFolderPane({
               if (currentPath) void loadDirectory(currentPath);
             }}
             disabled={!currentPath || isLoading || isBusyAction}
-            title="Atualizar pasta"
-            aria-label="Atualizar pasta"
+            title={t("mixExplorer.toolbar.refreshFolder")}
+            aria-label={t("mixExplorer.toolbar.refreshFolder")}
             className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
@@ -1137,9 +1257,9 @@ export function WindowsFolderPane({
                 }
               }}
               onBlur={() => setPathInput(currentPath ?? "")}
-              placeholder="Digite ou cole o caminho de uma pasta ou .mix..."
-              title={currentPath ?? "Caminho da pasta ou arquivo .mix"}
-              aria-label="Caminho da pasta ou arquivo .mix"
+              placeholder={t("mixExplorer.toolbar.pathPlaceholder")}
+              title={currentPath ?? t("mixExplorer.toolbar.folderOrMixPathAria")}
+              aria-label={t("mixExplorer.toolbar.folderOrMixPathAria")}
               className="w-full rounded border border-zinc-800/80 bg-zinc-900/60 py-1 pr-7 pl-2 font-mono text-[10px] text-zinc-300 placeholder-zinc-600 focus:border-amber-500 focus:bg-zinc-900 focus:text-zinc-100 focus:outline-none"
             />
             {hasPendingPathEdit && (
@@ -1147,8 +1267,8 @@ export function WindowsFolderPane({
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void handleCommitPathInput()}
-                title="Navegar para este caminho (Enter)"
-                aria-label="Confirmar caminho"
+                title={t("mixExplorer.toolbar.navigateToPathTitle")}
+                aria-label={t("mixExplorer.toolbar.confirmPathAria")}
                 className="absolute top-1/2 right-1 -translate-y-1/2 rounded bg-amber-500/20 p-0.5 text-amber-300 hover:bg-amber-500 hover:text-zinc-950"
               >
                 <CornerDownLeft className="h-3 w-3" />
@@ -1165,13 +1285,13 @@ export function WindowsFolderPane({
             disabled={!currentPath}
             title={
               isCurrentFolderFavorited
-                ? "Remover pasta dos favoritos"
-                : "Adicionar pasta aos favoritos"
+                ? t("mixExplorer.favorites.removeFolderFromFavorites")
+                : t("mixExplorer.favorites.addFolderToFavorites")
             }
             aria-label={
               isCurrentFolderFavorited
-                ? "Remover pasta dos favoritos"
-                : "Adicionar pasta aos favoritos"
+                ? t("mixExplorer.favorites.removeFolderFromFavorites")
+                : t("mixExplorer.favorites.addFolderToFavorites")
             }
             aria-pressed={isCurrentFolderFavorited}
             className="border-0 bg-transparent p-1 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-amber-300 disabled:pointer-events-none disabled:opacity-30"
@@ -1193,14 +1313,14 @@ export function WindowsFolderPane({
                 type="text"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Filtrar arquivos na pasta..."
+                placeholder={t("mixExplorer.toolbar.filterFolderPlaceholder")}
                 className="w-full rounded border border-zinc-800 bg-zinc-900 py-1 pr-7 pl-7 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
               />
               {searchQuery.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  aria-label="Limpar busca"
+                  aria-label={t("mixExplorer.toolbar.clearSearchAria")}
                   className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
                 >
                   <X className="h-3 w-3" />
@@ -1224,7 +1344,7 @@ export function WindowsFolderPane({
                           : "border border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                       }`}
                     >
-                      {chip.label}
+                      {chip.id === "all" ? t("common.all") : chip.label}
                     </button>
                   );
                 })}
@@ -1248,9 +1368,11 @@ export function WindowsFolderPane({
             <FolderOpen className="h-6 w-6 text-zinc-500" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-medium text-zinc-300">Nenhuma pasta aberta</p>
+            <p className="text-xs font-medium text-zinc-300">
+              {t("mixExplorer.windowsPane.noFolderTitle")}
+            </p>
             <p className="text-[11px] text-zinc-500">
-              Escolha uma pasta do Windows para navegar arquivos e arrastar para um .mix.
+              {t("mixExplorer.windowsPane.noFolderDescription")}
             </p>
           </div>
           <button
@@ -1259,12 +1381,14 @@ export function WindowsFolderPane({
             className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
           >
             <FolderOpen className="h-3.5 w-3.5" />
-            <span>Abrir pasta...</span>
+            <span>{t("mixExplorer.toolbar.openFolderButton")}</span>
           </button>
         </div>
       ) : errorMessage ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-          <p className="text-xs font-medium text-red-400">Erro ao ler pasta</p>
+          <p className="text-xs font-medium text-red-400">
+            {t("mixExplorer.windowsPane.readErrorTitle")}
+          </p>
           <p className="max-w-xs text-[11px] text-zinc-500">{errorMessage}</p>
         </div>
       ) : (
@@ -1274,7 +1398,7 @@ export function WindowsFolderPane({
           className="flex-1 overflow-y-auto focus:outline-none"
           role="listbox"
           aria-multiselectable="true"
-          aria-label="Conteúdo da pasta"
+          aria-label={t("mixExplorer.windowsPane.folderContentsAria")}
         >
           <ContextMenu>
             <ContextMenuTrigger className="flex min-h-full flex-col">
@@ -1285,13 +1409,13 @@ export function WindowsFolderPane({
                     type="button"
                     onClick={() => loadDirectory(listing.parentPath as string)}
                     onDoubleClick={() => loadDirectory(listing.parentPath as string)}
-                    title={`Voltar para ${listing.parentPath}`}
+                    title={t("mixExplorer.entryList.backToParent", { name: listing.parentPath })}
                     className="flex w-full cursor-pointer items-center gap-2 bg-zinc-900/70 px-2.5 py-1.5 text-left text-xs text-sky-300 transition-colors hover:bg-zinc-800/80 hover:text-amber-300"
                   >
                     <CornerLeftUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                     <span className="font-mono font-semibold text-zinc-200">..</span>
                     <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">
-                      Pasta anterior
+                      {t("mixExplorer.windowsPane.parentFolder")}
                     </span>
                   </button>
                 )}
@@ -1299,11 +1423,11 @@ export function WindowsFolderPane({
                 {isLoading && !listing ? (
                   <div className="flex items-center justify-center gap-2 p-6 text-xs text-zinc-500">
                     <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                    <span>Carregando pasta...</span>
+                    <span>{t("mixExplorer.windowsPane.loadingFolder")}</span>
                   </div>
                 ) : filteredEntries.length === 0 ? (
                   <div className="flex items-center justify-center p-6 text-center text-xs text-zinc-500">
-                    Nenhum item encontrado nesta pasta.
+                    {t("mixExplorer.windowsPane.emptyFolder")}
                   </div>
                 ) : (
                   filteredEntries.map((entry) => {
@@ -1327,8 +1451,11 @@ export function WindowsFolderPane({
                             }}
                             title={
                               entry.isDir
-                                ? `${entry.name} (Pasta)`
-                                : `${entry.name} (${formatByteSize(entry.size)}) — arraste para um .mix`
+                                ? t("mixExplorer.windowsPane.dirTooltip", { name: entry.name })
+                                : t("mixExplorer.windowsPane.fileTooltip", {
+                                    name: entry.name,
+                                    size: formatByteSize(entry.size),
+                                  })
                             }
                             className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-xs select-none transition-colors ${
                               isSelected
@@ -1365,7 +1492,7 @@ export function WindowsFolderPane({
                             <>
                               <ContextMenuItem onClick={() => handleCopyFiles(selectedFiles)}>
                                 <Copy className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Copiar</span>
+                                <span>{t("common.copy")}</span>
                                 <Kbd className="ml-auto">Ctrl+C</Kbd>
                               </ContextMenuItem>
                               <ContextMenuItem
@@ -1373,14 +1500,14 @@ export function WindowsFolderPane({
                                 onClick={() => void handlePaste()}
                               >
                                 <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Colar</span>
+                                <span>{t("common.paste")}</span>
                                 <Kbd className="ml-auto">Ctrl+V</Kbd>
                               </ContextMenuItem>
                               <ContextMenuItem
                                 onClick={() => void handleDuplicateFiles(selectedFiles)}
                               >
                                 <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Fazer cópia</span>
+                                <span>{t("mixExplorer.entryList.makeCopy")}</span>
                                 <Kbd className="ml-auto">Ctrl+D</Kbd>
                               </ContextMenuItem>
                               <ContextMenuItem
@@ -1388,7 +1515,11 @@ export function WindowsFolderPane({
                                 onClick={() => setPendingDeleteFiles(selectedFiles)}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                <span>Excluir {selectedFiles.length} arquivo(s)...</span>
+                                <span>
+                                  {t("mixExplorer.windowsPane.deleteFilesMenu", {
+                                    count: selectedFiles.length,
+                                  })}
+                                </span>
                                 <Kbd className="ml-auto">Del</Kbd>
                               </ContextMenuItem>
                               <ContextMenuSeparator />
@@ -1400,7 +1531,7 @@ export function WindowsFolderPane({
                                 }
                               >
                                 <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Copiar nomes</span>
+                                <span>{t("mixExplorer.entryList.copyNames")}</span>
                               </ContextMenuItem>
                               <ContextMenuItem
                                 onClick={() =>
@@ -1410,7 +1541,7 @@ export function WindowsFolderPane({
                                 }
                               >
                                 <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Copiar caminhos</span>
+                                <span>{t("mixExplorer.windowsPane.copyPaths")}</span>
                               </ContextMenuItem>
                             </>
                           ) : (
@@ -1419,19 +1550,19 @@ export function WindowsFolderPane({
                                 <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
                                 <span>
                                   {entry.isDir
-                                    ? "Abrir pasta"
+                                    ? t("mixExplorer.windowsPane.openFolder")
                                     : entry.kind === "mix"
-                                      ? "Abrir .mix"
+                                      ? t("mixExplorer.empty.openMixButton")
                                       : entry.kind === "pal"
-                                        ? "Ativar paleta"
-                                        : "Abrir"}
+                                        ? t("mixExplorer.windowsPane.activatePalette")
+                                        : t("common.open")}
                                 </span>
                               </ContextMenuItem>
                               <ContextMenuSeparator />
                               {!entry.isDir && (
                                 <ContextMenuItem onClick={() => handleCopyFiles([entry])}>
                                   <Copy className="h-3.5 w-3.5 text-zinc-400" />
-                                  <span>Copiar</span>
+                                  <span>{t("common.copy")}</span>
                                   <Kbd className="ml-auto">Ctrl+C</Kbd>
                                 </ContextMenuItem>
                               )}
@@ -1440,7 +1571,7 @@ export function WindowsFolderPane({
                                 onClick={() => void handlePaste()}
                               >
                                 <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Colar</span>
+                                <span>{t("common.paste")}</span>
                                 <Kbd className="ml-auto">Ctrl+V</Kbd>
                               </ContextMenuItem>
                               {!entry.isDir && (
@@ -1448,13 +1579,13 @@ export function WindowsFolderPane({
                                   onClick={() => void handleDuplicateFiles([entry])}
                                 >
                                   <CopyPlus className="h-3.5 w-3.5 text-zinc-400" />
-                                  <span>Fazer cópia</span>
+                                  <span>{t("mixExplorer.entryList.makeCopy")}</span>
                                   <Kbd className="ml-auto">Ctrl+D</Kbd>
                                 </ContextMenuItem>
                               )}
                               <ContextMenuItem onClick={() => handleOpenRenameModal(entry)}>
                                 <Pencil className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Renomear...</span>
+                                <span>{t("mixExplorer.entryList.renameEllipsis")}</span>
                                 <Kbd className="ml-auto">F2</Kbd>
                               </ContextMenuItem>
                               {!entry.isDir && (
@@ -1463,7 +1594,7 @@ export function WindowsFolderPane({
                                   onClick={() => setPendingDeleteFiles([entry])}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  <span>Excluir arquivo...</span>
+                                  <span>{t("mixExplorer.windowsPane.deleteFileMenu")}</span>
                                   <Kbd className="ml-auto">Del</Kbd>
                                 </ContextMenuItem>
                               )}
@@ -1472,13 +1603,13 @@ export function WindowsFolderPane({
                                 onClick={() => void navigator.clipboard.writeText(entry.name)}
                               >
                                 <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Copiar nome</span>
+                                <span>{t("mixExplorer.entryList.copyName")}</span>
                               </ContextMenuItem>
                               <ContextMenuItem
                                 onClick={() => void navigator.clipboard.writeText(entry.path)}
                               >
                                 <ClipboardCopy className="h-3.5 w-3.5 text-zinc-400" />
-                                <span>Copiar caminho</span>
+                                <span>{t("mixExplorer.windowsPane.copyPath")}</span>
                               </ContextMenuItem>
                             </>
                           )}
@@ -1493,7 +1624,7 @@ export function WindowsFolderPane({
             <ContextMenuContent>
               <ContextMenuItem disabled={!explorerClipboard} onClick={() => void handlePaste()}>
                 <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
-                <span>Colar</span>
+                <span>{t("common.paste")}</span>
                 <Kbd className="ml-auto">Ctrl+V</Kbd>
               </ContextMenuItem>
             </ContextMenuContent>
@@ -1505,11 +1636,15 @@ export function WindowsFolderPane({
       {listing && (
         <div className="flex items-center justify-between border-t border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-[10px] text-zinc-500">
           <span>
-            {filteredEntries.length} item(ns)
-            {selectedFileCount > 0 ? ` · ${selectedFileCount} arquivo(s) selecionado(s)` : ""}
+            {t("mixExplorer.status.folderItemsCount", { count: filteredEntries.length })}
+            {selectedFileCount > 0
+              ? t("mixExplorer.status.selectedFilesSuffix", { count: selectedFileCount })
+              : ""}
           </span>
           {isDragOver && (
-            <span className="font-semibold text-amber-400">Solte para extrair aqui</span>
+            <span className="font-semibold text-amber-400">
+              {t("mixExplorer.status.dropToExtractHere")}
+            </span>
           )}
         </div>
       )}
@@ -1529,14 +1664,12 @@ export function WindowsFolderPane({
                 id="windows-pane-delete-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Excluir {pendingDeleteFiles.length} arquivo(s) do disco?
+                {t("mixExplorer.modals.deleteDiskTitle", { count: pendingDeleteFiles.length })}
               </h2>
             </div>
 
             <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
-              <p>
-                Os seguintes arquivos serão removidos permanentemente da pasta atual:
-              </p>
+              <p>{t("mixExplorer.modals.deleteDiskDescription")}</p>
               <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-red-300">
                 {pendingDeleteFiles.map((file) => (
                   <li key={file.path} className="truncate">
@@ -1552,14 +1685,14 @@ export function WindowsFolderPane({
                 onClick={() => setPendingDeleteFiles(null)}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
                 onClick={() => void handleConfirmDeleteFiles()}
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
-                Excluir
+                {t("mixExplorer.actions.delete")}
               </button>
             </div>
           </div>
@@ -1581,13 +1714,16 @@ export function WindowsFolderPane({
                 id="windows-pane-rename-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Renomear {pendingRenameEntry.isDir ? "pasta" : "arquivo"}
+                {pendingRenameEntry.isDir
+                  ? t("mixExplorer.modals.renameFolderTitle")
+                  : t("mixExplorer.modals.renameFileTitle")}
               </h2>
             </div>
 
             <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
               <label htmlFor="windows-pane-rename-input" className="block text-[11px] text-zinc-400">
-                Novo nome para <span className="font-mono text-zinc-200">{pendingRenameEntry.name}</span>:
+                {t("mixExplorer.modals.renameNewNameFor")}{" "}
+                <span className="font-mono text-zinc-200">{pendingRenameEntry.name}</span>:
               </label>
               <input
                 ref={renameInputRef}
@@ -1614,7 +1750,7 @@ export function WindowsFolderPane({
                 onClick={() => setPendingRenameEntry(null)}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1622,7 +1758,7 @@ export function WindowsFolderPane({
                 disabled={renameInputValue.trim().length === 0}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
-                Renomear
+                {t("common.rename")}
               </button>
             </div>
           </div>
@@ -1644,12 +1780,12 @@ export function WindowsFolderPane({
                 id="windows-pane-overwrite-title"
                 className="text-sm font-semibold text-zinc-100"
               >
-                Substituir arquivo(s) na pasta destino?
+                {t("mixExplorer.modals.overwriteDiskTitle")}
               </h2>
             </div>
 
             <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
-              <p>Os seguintes arquivos já existem na pasta atual e serão sobrescritos:</p>
+              <p>{t("mixExplorer.modals.overwriteDiskDescription")}</p>
               <ul className="max-h-36 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950 p-2 font-mono text-[11px] text-amber-300">
                 {pendingPasteOverwrite.conflictingNames.map((name) => (
                   <li key={name} className="truncate">
@@ -1665,7 +1801,7 @@ export function WindowsFolderPane({
                 onClick={() => setPendingPasteOverwrite(null)}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
-                Cancelar
+                {t("common.cancel")}
               </button>
               <button
                 type="button"
@@ -1676,7 +1812,7 @@ export function WindowsFolderPane({
                 }}
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
               >
-                Substituir
+                {t("mixExplorer.actions.overwrite")}
               </button>
             </div>
           </div>
