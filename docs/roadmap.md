@@ -13,7 +13,7 @@ Acompanhamento versionado das fases de desenvolvimento do `tibsun_editor` (foco 
 | **Fase 2** | Workbench IDE 4 zonas + IPC binário (`tauri::ipc::Response`) + **MIX Explorer** (5.208 nomes TS/FS, sniffing, breadcrumb, Grid Thumbnails, Packer) + **SHP & Cameo Studio** (Canvas 2D, Live Preview 1:1/2:1, Sombras, Remap `16..31`) | ✅ Concluída |
 | **Fase 3** | Parser INI CST/AST preservando comentários + **VFS em camadas** + Auto-detecção TS + **Auto-PAL (`Cpalet_filter`)** + **Validador de Frame Budget** + **Editor INI CodeMirror 6** (`Ctrl+Click` Go-to-Asset, lint inline, Outline) | ✅ Concluída |
 | **Fase 4** | Codecs `VXL`, `HVA`, 36 normais TS, import `.vox`/`.obj`, `TMP` 48×24 + **Voxel Studio 3D** (Three.js, fundação grid pixelada, construção por face estilo Minecraft, Simetria X/Y, HVA Player) + **TMP Viewer Isométrico** | ✅ Concluída |
-| **Fase 5** | **Pipeline de Projeto de Mod (`tibsun.mod.toml`)**: compilação incremental (`PNG → SHP`, `.ini`, `.mix` com LMD), file watcher e sync reversível com a pasta do jogo (backup/deactivate) | ⏳ Próxima fase |
+| **Fase 5** | **Pipeline de Projeto de Mod (`tibsun.mod.toml`)**: manifesto declarativo, INI Delta + Merge CST/AST lossless (`merge`/`override`), compilação incremental (`PNG → SHP`, `.ini`, `.mix` com LMD), file watcher com debounce e sync reversível com a pasta do jogo (backup/deactivate) | ✅ Concluída |
 
 ---
 
@@ -36,12 +36,16 @@ Evoluções ergonômicas incorporadas após a Fase 4 para aproximar a produtivid
 
 ---
 
-## Próxima Fase — Detalhamento da Fase 5 (Pipeline de Projeto de Mod)
+## Fase 5 — Pipeline de Projeto de Mod (Concluída)
 
-- [ ] **Manifesto `tibsun.mod.toml`** (`crates/ts-mod-engine/src/manifest.rs`): nome do mod, `game_dir`, paletas padrão por pasta/regra, alvos de empacotamento (`expand02.mix`, `ecache02.mix` ou arquivos soltos) e regras de compilação de sprites/cameos.
-- [ ] **Compilação Incremental** (`crates/ts-mod-engine/src/builder.rs`): cache por hash de conteúdo para compilar apenas assets alterados (`PNG`/spritesheet → `.shp` RLE-Zero, empacotamento `.mix` com `local mix database.dat` e validação de Frame Budget pré-empacotamento).
-- [ ] **File Watcher & Hot-Sync** (`src-tauri/`): monitoramento da pasta do projeto com recompilação automática e sincronização não-destrutiva na pasta do Tiberian Sun (com backup automático e botão `Desativar Mod` para restaurar a instalação limpa).
-- [ ] **UI de Projeto de Mod** (`src/features/mod-project/`): criação/abertura de projeto `tibsun.mod.toml`, status de build incremental, histórico de sync e acionamento rápido de build/deploy/rollback.
+Detalhamento das entregas da Fase 5 (decisão arquitetural registrada no [ADR-0008](adr/0008-adotar-pipeline-de-projeto-de-mod-build-incremental-e-sync-reversivel.md)):
+
+- [x] **Manifesto `tibsun.mod.toml`** (`crates/ts-mod-engine/src/manifest.rs`): nome do mod, `game_dir`, diretórios configuráveis (`[paths]`), paletas padrão, modo INI (`merge`/`override`), alvos de empacotamento (`expand02.mix`, `ecache02.mix` ou arquivos soltos), regras de compilação de sprites/cameos (`[[sprites]]`) e scaffold inicial (`init_scaffold`).
+- [x] **INI Delta + Merge CST/AST Lossless** (`crates/ts-mod-engine/src/ini_merge.rs`): modo `ini_mode = "merge"` (padrão) aplicando arquivos INI delta sobre a base do `GameVfs` preservando 100% dos comentários (`;`), `CRLF`/`LF` e ordem original, suportando remoção `!Chave` e resolvendo `+=` em listas de registro TS (`[BuildingTypes]`, `[VehicleTypes]`, etc.) sem duplicatas, além da opção `ini_mode = "override"`.
+- [x] **Compilação Incremental** (`crates/ts-mod-engine/src/builder.rs`): cache SHA-1 em `.tibsun/build/cache.json` para compilar apenas assets alterados (`PNG`/spritesheet/pasta de PNGs → `.shp` RLE-Zero/Scanline/Raw, empacotamento `.mix` com `local mix database.dat` e validação cruzada + Frame Budget pré-empacotamento).
+- [x] **Sync Reversível & CLI de Mod** (`crates/ts-mod-engine/src/sync.rs` e `crates/ts-cli/src/commands/mod_project.rs`): sincronização não-destrutiva para a pasta do Tiberian Sun com backup automático em `.tibsun/backup/` (`sync_state.json` + arquivos originais), ação `Desativar Mod` restaurando byte-a-byte e subcomando `ts-cli mod` (`init`, `build`, `validate`, `sync`, `deactivate`).
+- [x] **File Watcher & Hot-Sync** (`src-tauri/`): monitoramento da pasta do projeto com `notify` e debounce (ignorando `.tibsun/`), emitindo eventos para recompilação automática e sincronização opcional (`Hot-Sync`) sem acoplar `ts-mod-engine` à camada desktop.
+- [x] **UI de Projeto de Mod** (`src/features/mod-project/`): criação/abertura de projeto `tibsun.mod.toml`, edição visual do manifesto e regras `[[sprites]]`, status de build incremental com resumo de merges INI e diagnósticos no inspetor contextual, histórico de sync e acionamento rápido de build/deploy/rollback.
 
 ---
 
@@ -56,6 +60,6 @@ Evoluções ergonômicas incorporadas após a Fase 4 para aproximar a produtivid
 
 ## Referências
 
-- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0005`)
+- [docs/adr/README.md](adr/README.md) — Architecture Decision Records (`0001`..`0008`)
 - [docs/ai/implementation-plan.md](ai/implementation-plan.md) — Plano técnico bruto original da sessão de concepção
 - [docs/todo/README.md](todo/README.md) — Backlog futuro
