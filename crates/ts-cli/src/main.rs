@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use ts_formats::pal::DitherMode;
 use ts_formats::shp::ShpCompression;
+use ts_mod_engine::IniMergeMode;
 
 use crate::error::CliResult;
 
@@ -39,6 +40,11 @@ enum Commands {
     Pal {
         #[command(subcommand)]
         command: PalCommand,
+    },
+    /// Initialize, build, validate, sync, and deactivate Tiberian Sun mod projects.
+    Mod {
+        #[command(subcommand)]
+        command: ModCommand,
     },
 }
 
@@ -142,6 +148,81 @@ enum PalCommand {
     },
 }
 
+/// Subcommands for Tiberian Sun mod project pipeline.
+#[derive(Debug, Subcommand)]
+enum ModCommand {
+    /// Initialize a new mod project scaffold (`tibsun.mod.toml`, `assets/`, `ini/`, `.gitignore`).
+    Init {
+        /// Target directory for the new mod project.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Human-readable mod name.
+        #[arg(long = "name")]
+        name: String,
+        /// Optional Tiberian Sun / Firestorm installation directory.
+        #[arg(long = "game-dir")]
+        game_dir: Option<PathBuf>,
+        /// Target output `.mix` filename (default `expand02.mix`).
+        #[arg(long = "target-mix")]
+        target_mix: Option<String>,
+        /// INI processing mode (`merge` or `override`).
+        #[arg(long = "ini-mode", value_enum, default_value_t = IniModeArg::Merge)]
+        ini_mode: IniModeArg,
+    },
+    /// Run incremental sprite compilation, INI delta merge, VFS validation, and MIX packing.
+    Build {
+        /// Mod project directory containing `tibsun.mod.toml`.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Optional override for the Tiberian Sun installation directory.
+        #[arg(long = "game-dir")]
+        game_dir: Option<PathBuf>,
+        /// Ignore incremental cache and recompile all sprite rules.
+        #[arg(long = "force")]
+        force: bool,
+    },
+    /// Validate mod INI files against the game and mod VFS.
+    Validate {
+        /// Mod project directory containing `tibsun.mod.toml`.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Optional override for the Tiberian Sun installation directory.
+        #[arg(long = "game-dir")]
+        game_dir: Option<PathBuf>,
+    },
+    /// Sync staged build artifacts into the game directory with automatic backups.
+    Sync {
+        /// Mod project directory containing `tibsun.mod.toml`.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Optional override for the Tiberian Sun installation directory.
+        #[arg(long = "game-dir")]
+        game_dir: Option<PathBuf>,
+    },
+    /// Remove deployed mod files and restore original game files from backup.
+    Deactivate {
+        /// Mod project directory containing `tibsun.mod.toml`.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
+}
+
+/// CLI argument representation of INI merge modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum IniModeArg {
+    Merge,
+    Override,
+}
+
+impl From<IniModeArg> for IniMergeMode {
+    fn from(value: IniModeArg) -> Self {
+        match value {
+            IniModeArg::Merge => IniMergeMode::Merge,
+            IniModeArg::Override => IniMergeMode::Override,
+        }
+    }
+}
+
 /// CLI argument representation of SHP frame compression modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum CompressionArg {
@@ -216,6 +297,33 @@ fn execute(cli: Cli) -> CliResult<()> {
             PalCommand::Info { file } => commands::pal::run_info(&file),
             PalCommand::ToJasc { file, output } => commands::pal::run_to_jasc(&file, &output),
             PalCommand::FromJasc { file, output } => commands::pal::run_from_jasc(&file, &output),
+        },
+        Commands::Mod { command } => match command {
+            ModCommand::Init {
+                dir,
+                name,
+                game_dir,
+                target_mix,
+                ini_mode,
+            } => commands::mod_project::run_init(
+                &dir,
+                &name,
+                game_dir.as_deref(),
+                target_mix.as_deref(),
+                ini_mode.into(),
+            ),
+            ModCommand::Build {
+                dir,
+                game_dir,
+                force,
+            } => commands::mod_project::run_build(&dir, game_dir.as_deref(), force),
+            ModCommand::Validate { dir, game_dir } => {
+                commands::mod_project::run_validate(&dir, game_dir.as_deref())
+            }
+            ModCommand::Sync { dir, game_dir } => {
+                commands::mod_project::run_sync(&dir, game_dir.as_deref())
+            }
+            ModCommand::Deactivate { dir } => commands::mod_project::run_deactivate(&dir),
         },
     }
 }
@@ -481,6 +589,96 @@ mod tests {
         commands::mix::run_extract(&mix_path, &extract_dir, Some(".shp")).unwrap();
         assert!(extract_dir.join("unit.shp").is_file());
         assert!(!extract_dir.join("test.pal").exists());
+
+        let _ = fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn parses_and_runs_mod_subcommands() {
+        use std::fs;
+
+        let init_cli = Cli::try_parse_from([
+            "tibsun-cli",
+            "mod",
+            "init",
+            "my_mod",
+            "--name",
+            "My Mod",
+            "--ini-mode",
+            "override",
+        ])
+        .unwrap();
+        assert!(matches!(
+            init_cli.command,
+            Commands::Mod {
+                command: ModCommand::Init {
+                    ini_mode: IniModeArg::Override,
+                    ..
+                }
+            }
+        ));
+
+        let build_cli =
+            Cli::try_parse_from(["tibsun-cli", "mod", "build", "my_mod", "--force"]).unwrap();
+        assert!(matches!(
+            build_cli.command,
+            Commands::Mod {
+                command: ModCommand::Build { force: true, .. }
+            }
+        ));
+
+        let sync_cli = Cli::try_parse_from([
+            "tibsun-cli",
+            "mod",
+            "sync",
+            "my_mod",
+            "--game-dir",
+            "C:\\TibSun",
+        ])
+        .unwrap();
+        assert!(matches!(
+            sync_cli.command,
+            Commands::Mod {
+                command: ModCommand::Sync {
+                    game_dir: Some(_),
+                    ..
+                }
+            }
+        ));
+
+        let temp_root = std::env::temp_dir().join(format!(
+            "tibsun_cli_mod_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&temp_root);
+        let game_dir = temp_root.join("game");
+        let proj_dir = temp_root.join("proj");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::write(game_dir.join("rules.ini"), "[General]\r\nName=Base\r\n").unwrap();
+
+        commands::mod_project::run_init(
+            &proj_dir,
+            "CLI Mod",
+            Some(&game_dir),
+            Some("expand02.mix"),
+            IniMergeMode::Merge,
+        )
+        .unwrap();
+        fs::write(proj_dir.join("ini/rules.ini"), "[General]\r\nName=CLI\r\n").unwrap();
+
+        commands::mod_project::run_build(&proj_dir, None, false).unwrap();
+        commands::mod_project::run_validate(&proj_dir, None).unwrap();
+        commands::mod_project::run_sync(&proj_dir, None).unwrap();
+        assert!(
+            fs::read_to_string(game_dir.join("rules.ini"))
+                .unwrap()
+                .contains("Name=CLI")
+        );
+        commands::mod_project::run_deactivate(&proj_dir).unwrap();
+        assert_eq!(
+            fs::read_to_string(game_dir.join("rules.ini")).unwrap(),
+            "[General]\r\nName=Base\r\n"
+        );
 
         let _ = fs::remove_dir_all(&temp_root);
     }
