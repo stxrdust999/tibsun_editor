@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   Box,
   Boxes,
+  ChevronRight,
   Columns2,
   FileCode2,
   FileImage,
@@ -9,8 +10,11 @@ import {
   FolderArchive,
   FolderOpen,
   ImagePlus,
+  Layers,
   Map,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Terminal,
   Upload,
@@ -63,6 +67,13 @@ export function ActivityBar() {
   const modProject = useModProjectStore((state) => state.project);
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const applyAutoPalette = usePaletteStore((state) => state.applyAutoPalette);
+
+  const [navExpanded, setNavExpanded] = useState(true);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    shp: true,
+    vxl: true,
+    files: true,
+  });
 
   const [newShpModalOpen, setNewShpModalOpen] = useState(false);
   const [newShpName, setNewShpName] = useState("novo_sprite.shp");
@@ -271,309 +282,624 @@ export function ActivityBar() {
     }
   };
 
+  const toggleGroup = (groupKey: string) => {
+    setOpenGroups((current) => ({ ...current, [groupKey]: !current[groupKey] }));
+  };
+
   return (
     <>
-      {/* activity bar - section */}
+      {/* activity bar / collapsible shadcn navigation sidebar - section */}
       <TooltipProvider delay={200}>
         <aside
-          aria-label="Barra de Atividades"
-          className="flex w-12 shrink-0 flex-col items-center justify-between border-r border-zinc-800/90 bg-zinc-950 py-2 select-none"
+          data-activity-bar
+          aria-label="Navegação Principal"
+          className={`flex shrink-0 flex-col justify-between border-r border-zinc-800/90 bg-zinc-950 transition-[width] duration-150 select-none ${
+            navExpanded ? "w-56" : "w-12"
+          }`}
         >
-          {/* primary actions - section */}
-          <div className="flex flex-col items-center gap-1.5">
-            {/* explorer toggle - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="MIX Explorer (Ctrl+B)"
-                    onClick={handleExplorerClick}
-                    className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-                      sidebarVisible && activeSection === "explorer"
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
-                    }`}
-                  />
-                }
-              >
-                {sidebarVisible && activeSection === "explorer" && (
-                  <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
-                )}
-                <FolderArchive className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <span>MIX Explorer</span>
-                <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
-                  Ctrl+B
-                </kbd>
-              </TooltipContent>
-            </Tooltip>
+          {/* header switcher - section */}
+          <div
+            className={`flex h-12 shrink-0 items-center border-b border-zinc-800/80 ${
+              navExpanded ? "justify-between px-3" : "justify-center px-1"
+            }`}
+          >
+            {navExpanded ? (
+              <>
+                <button
+                  type="button"
+                  onClick={openModProjectTab}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md py-1 pr-1 text-left transition-colors hover:bg-zinc-900"
+                >
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/15 text-amber-400">
+                    <Layers className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <div className="truncate text-xs font-semibold text-zinc-100">
+                      TibSun Editor
+                    </div>
+                    <div className="truncate text-[10px] text-zinc-400">
+                      {modProject ? modProject.manifest.name : "Tiberian Sun / FS"}
+                    </div>
+                  </div>
+                </button>
 
-            {/* dual explorer - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Dual Explorer (XCC)"
-                    onClick={openDualExplorerTab}
-                    className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-                      activeTabId === "dual-explorer"
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-amber-300"
-                    }`}
-                  />
-                }
-              >
-                {activeTabId === "dual-explorer" && (
-                  <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
-                )}
-                <Columns2 className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Dual Explorer (XCC)</TooltipContent>
-            </Tooltip>
-
-            {/* mod project - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Projeto de Mod"
-                    onClick={openModProjectTab}
-                    className={`relative flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-                      activeTabId === "mod-project"
-                        ? "bg-amber-500/15 text-amber-400"
-                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-amber-300"
-                    }`}
-                  />
-                }
-              >
-                {activeTabId === "mod-project" && (
-                  <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
-                )}
-                <Package className="h-4 w-4" />
-                {modProject && (
-                  <span
-                    className={`absolute right-1.5 bottom-1.5 h-1.5 w-1.5 rounded-full ${
-                      modProject.syncStatus.active ? "bg-emerald-400" : "bg-amber-400"
-                    }`}
-                  />
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                {modProject ? `Projeto de Mod: ${modProject.manifest.name}` : "Projeto de Mod"}
-              </TooltipContent>
-            </Tooltip>
-
-            <div className="my-1 h-px w-6 bg-zinc-800" />
-
-            {/* open mix - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Abrir arquivo .mix"
-                    onClick={handleOpenMix}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <FolderOpen className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Abrir arquivo .mix</TooltipContent>
-            </Tooltip>
-
-            {/* open shp - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Abrir arquivo .shp"
-                    onClick={handleOpenShp}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <FileImage className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Abrir arquivo .shp</TooltipContent>
-            </Tooltip>
-
-            {/* open ini - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Abrir arquivo .ini"
-                    onClick={handleOpenIni}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <FileCode2 className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Abrir arquivo .ini</TooltipContent>
-            </Tooltip>
-
-            {/* new shp - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Novo arquivo .shp"
-                    onClick={() => setNewShpModalOpen(true)}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <FilePlus2 className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Novo arquivo .shp</TooltipContent>
-            </Tooltip>
-
-            {/* import png - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Importar PNGs para SHP"
-                    onClick={handleImportPng}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <ImagePlus className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Importar PNGs para SHP</TooltipContent>
-            </Tooltip>
-
-            <div className="my-1 h-px w-6 bg-zinc-800" />
-
-            {/* new vxl - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Novo VXL (3D)"
-                    onClick={() => setNewVxlModalOpen(true)}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
-                  />
-                }
-              >
-                <Boxes className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Novo VXL (3D)</TooltipContent>
-            </Tooltip>
-
-            {/* open vxl - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Abrir arquivo .vxl"
-                    onClick={handleOpenVxl}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
-                  />
-                }
-              >
-                <Box className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Abrir arquivo .vxl</TooltipContent>
-            </Tooltip>
-
-            {/* import vox / obj - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Importar .vox / .obj para VXL"
-                    onClick={handleImportExternalVxl}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
-                  />
-                }
-              >
-                <Upload className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Importar .vox / .obj para VXL</TooltipContent>
-            </Tooltip>
-
-            {/* open tmp - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Abrir arquivo .tmp"
-                    onClick={handleOpenTmp}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-teal-300"
-                  />
-                }
-              >
-                <Map className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">Abrir arquivo .tmp</TooltipContent>
-            </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Recolher barra lateral"
+                        onClick={() => setNavExpanded(false)}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
+                      />
+                    }
+                  >
+                    <PanelLeftClose className="h-4 w-4" />
+                  </TooltipTrigger>
+                  <TooltipContent side="right">Recolher menu lateral</TooltipContent>
+                </Tooltip>
+              </>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Expandir barra lateral"
+                      onClick={() => setNavExpanded(true)}
+                      className="flex h-8 w-8 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/15 text-amber-400 transition-colors hover:bg-amber-500/25"
+                    />
+                  }
+                >
+                  <PanelLeftOpen className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Expandir menu lateral</TooltipContent>
+              </Tooltip>
+            )}
           </div>
 
-          {/* utility actions - section */}
-          <div className="flex flex-col items-center gap-1.5">
-            {/* quick open - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
+          {/* main navigation - section */}
+          {navExpanded ? (
+            <nav className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 py-2.5">
+              {/* workbench group - section */}
+              <div>
+                <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-zinc-500">
+                  Workbench
+                </div>
+                <div className="space-y-0.5">
                   <button
                     type="button"
-                    aria-label="Busca Rápida (Ctrl+P)"
-                    onClick={() => setQuickOpenVisible(true)}
-                    className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
-                  />
-                }
-              >
-                <Search className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <span>Busca Rápida</span>
-                <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
-                  Ctrl+P
-                </kbd>
-              </TooltipContent>
-            </Tooltip>
-
-            {/* bottom panel toggle - action */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Alternar Painel de Logs (Ctrl+J)"
-                    onClick={toggleBottomPanel}
-                    className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
-                      bottomPanelOpen
-                        ? "bg-zinc-800 text-amber-400"
-                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                    onClick={handleExplorerClick}
+                    className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors ${
+                      sidebarVisible && activeSection === "explorer"
+                        ? "bg-amber-500/15 font-medium text-amber-300"
+                        : "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
                     }`}
-                  />
-                }
-              >
-                <Terminal className="h-4 w-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <span>Alternar Painel de Logs</span>
-                <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
-                  Ctrl+J
-                </kbd>
-              </TooltipContent>
-            </Tooltip>
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <FolderArchive className="h-4 w-4 shrink-0" />
+                      <span className="truncate">MIX Explorer</span>
+                    </span>
+                    <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
+                      Ctrl+B
+                    </kbd>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openDualExplorerTab}
+                    className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-xs transition-colors ${
+                      activeTabId === "dual-explorer"
+                        ? "bg-amber-500/15 font-medium text-amber-300"
+                        : "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+                    }`}
+                  >
+                    <Columns2 className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Dual Explorer</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={openModProjectTab}
+                    className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors ${
+                      activeTabId === "mod-project"
+                        ? "bg-amber-500/15 font-medium text-amber-300"
+                        : "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 truncate">
+                      <Package className="h-4 w-4 shrink-0" />
+                      <span className="truncate">Projeto de Mod</span>
+                    </span>
+                    {modProject && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          modProject.syncStatus.active
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : "bg-amber-500/15 text-amber-300"
+                        }`}
+                      >
+                        {modProject.syncStatus.active ? "Synced" : "Aberto"}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* studios collapsible groups - section */}
+              <div>
+                <div className="mb-1 px-2 text-[11px] font-medium tracking-wide text-zinc-500">
+                  Estúdios & Assets
+                </div>
+                <div className="space-y-1">
+                  {/* shp collapsible group */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup("shp")}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-900"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <FileImage className="h-4 w-4 shrink-0 text-amber-400/90" />
+                        <span>Sprites (SHP)</span>
+                      </span>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+                          openGroups.shp ? "rotate-90" : ""
+                        }`}
+                      />
+                    </button>
+                    {openGroups.shp && (
+                      <div className="mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-800/90 pl-3">
+                        <button
+                          type="button"
+                          onClick={handleOpenShp}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                          <span>Abrir .shp</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewShpModalOpen(true)}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <FilePlus2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>Novo Sprite SHP</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleImportPng}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5 shrink-0" />
+                          <span>Importar PNGs</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* vxl collapsible group */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup("vxl")}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-900"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Box className="h-4 w-4 shrink-0 text-violet-400/90" />
+                        <span>Voxels 3D (VXL)</span>
+                      </span>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+                          openGroups.vxl ? "rotate-90" : ""
+                        }`}
+                      />
+                    </button>
+                    {openGroups.vxl && (
+                      <div className="mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-800/90 pl-3">
+                        <button
+                          type="button"
+                          onClick={handleOpenVxl}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                          <span>Abrir .vxl</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewVxlModalOpen(true)}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
+                        >
+                          <Boxes className="h-3.5 w-3.5 shrink-0" />
+                          <span>Novo Modelo 3D</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleImportExternalVxl}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-violet-200"
+                        >
+                          <Upload className="h-3.5 w-3.5 shrink-0" />
+                          <span>Importar .vox / .obj</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* files & terrain collapsible group */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroup("files")}
+                      className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-900"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <FileCode2 className="h-4 w-4 shrink-0 text-teal-400/90" />
+                        <span>Arquivos & Terreno</span>
+                      </span>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 text-zinc-500 transition-transform duration-150 ${
+                          openGroups.files ? "rotate-90" : ""
+                        }`}
+                      />
+                    </button>
+                    {openGroups.files && (
+                      <div className="mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-800/90 pl-3">
+                        <button
+                          type="button"
+                          onClick={handleOpenMix}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5 shrink-0" />
+                          <span>Abrir .mix</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenIni}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                        >
+                          <FileCode2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>Abrir .ini</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleOpenTmp}
+                          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-xs text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-teal-200"
+                        >
+                          <Map className="h-3.5 w-3.5 shrink-0" />
+                          <span>Abrir terreno .tmp</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </nav>
+          ) : (
+            /* collapsed icon-only rail - section */
+            <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-y-auto py-2">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="MIX Explorer (Ctrl+B)"
+                      onClick={handleExplorerClick}
+                      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
+                        sidebarVisible && activeSection === "explorer"
+                          ? "bg-amber-500/15 text-amber-400"
+                          : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                      }`}
+                    />
+                  }
+                >
+                  {sidebarVisible && activeSection === "explorer" && (
+                    <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
+                  )}
+                  <FolderArchive className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  <span>MIX Explorer</span>
+                  <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
+                    Ctrl+B
+                  </kbd>
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Dual Explorer (XCC)"
+                      onClick={openDualExplorerTab}
+                      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
+                        activeTabId === "dual-explorer"
+                          ? "bg-amber-500/15 text-amber-400"
+                          : "text-zinc-400 hover:bg-zinc-800/70 hover:text-amber-300"
+                      }`}
+                    />
+                  }
+                >
+                  {activeTabId === "dual-explorer" && (
+                    <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
+                  )}
+                  <Columns2 className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Dual Explorer (XCC)</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Projeto de Mod"
+                      onClick={openModProjectTab}
+                      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${
+                        activeTabId === "mod-project"
+                          ? "bg-amber-500/15 text-amber-400"
+                          : "text-zinc-400 hover:bg-zinc-800/70 hover:text-amber-300"
+                      }`}
+                    />
+                  }
+                >
+                  {activeTabId === "mod-project" && (
+                    <span className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-r bg-amber-400" />
+                  )}
+                  <Package className="h-4 w-4" />
+                  {modProject && (
+                    <span
+                      className={`absolute right-1.5 bottom-1.5 h-1.5 w-1.5 rounded-full ${
+                        modProject.syncStatus.active ? "bg-emerald-400" : "bg-amber-400"
+                      }`}
+                    />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {modProject ? `Projeto de Mod: ${modProject.manifest.name}` : "Projeto de Mod"}
+                </TooltipContent>
+              </Tooltip>
+
+              <div className="my-1 h-px w-6 shrink-0 bg-zinc-800" />
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Abrir arquivo .mix"
+                      onClick={handleOpenMix}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    />
+                  }
+                >
+                  <FolderOpen className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Abrir arquivo .mix</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Abrir arquivo .shp"
+                      onClick={handleOpenShp}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    />
+                  }
+                >
+                  <FileImage className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Abrir arquivo .shp</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Abrir arquivo .ini"
+                      onClick={handleOpenIni}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    />
+                  }
+                >
+                  <FileCode2 className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Abrir arquivo .ini</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Novo arquivo .shp"
+                      onClick={() => setNewShpModalOpen(true)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    />
+                  }
+                >
+                  <FilePlus2 className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Novo arquivo .shp</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Importar PNGs para SHP"
+                      onClick={handleImportPng}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                    />
+                  }
+                >
+                  <ImagePlus className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Importar PNGs para SHP</TooltipContent>
+              </Tooltip>
+
+              <div className="my-1 h-px w-6 shrink-0 bg-zinc-800" />
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Novo VXL (3D)"
+                      onClick={() => setNewVxlModalOpen(true)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+                    />
+                  }
+                >
+                  <Boxes className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Novo VXL (3D)</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Abrir arquivo .vxl"
+                      onClick={handleOpenVxl}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+                    />
+                  }
+                >
+                  <Box className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Abrir arquivo .vxl</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Importar .vox / .obj para VXL"
+                      onClick={handleImportExternalVxl}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-violet-300"
+                    />
+                  }
+                >
+                  <Upload className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Importar .vox / .obj para VXL</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Abrir arquivo .tmp"
+                      onClick={handleOpenTmp}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-teal-300"
+                    />
+                  }
+                >
+                  <Map className="h-4 w-4" />
+                </TooltipTrigger>
+                <TooltipContent side="right">Abrir arquivo .tmp</TooltipContent>
+              </Tooltip>
+            </div>
+          )}
+
+          {/* utility footer actions - section */}
+          <div
+            className={`shrink-0 border-t border-zinc-800/80 ${
+              navExpanded ? "space-y-0.5 p-2" : "flex flex-col items-center gap-1.5 py-2"
+            }`}
+          >
+            {navExpanded ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setQuickOpenVisible(true)}
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-900 hover:text-zinc-100"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+                    <span>Busca Rápida</span>
+                  </span>
+                  <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
+                    Ctrl+P
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleBottomPanel}
+                  className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-xs transition-colors ${
+                    bottomPanelOpen
+                      ? "bg-zinc-800/90 font-medium text-amber-300"
+                      : "text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Terminal className="h-4 w-4 shrink-0" />
+                    <span>Logs & Problemas</span>
+                  </span>
+                  <kbd className="rounded bg-zinc-900 px-1 py-0.5 font-mono text-[10px] text-zinc-500">
+                    Ctrl+J
+                  </kbd>
+                </button>
+              </>
+            ) : (
+              <>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Busca Rápida (Ctrl+P)"
+                        onClick={() => setQuickOpenVisible(true)}
+                        className="flex h-9 w-9 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+                      />
+                    }
+                  >
+                    <Search className="h-4 w-4" />
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <span>Busca Rápida</span>
+                    <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
+                      Ctrl+P
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Alternar Painel de Logs (Ctrl+J)"
+                        onClick={toggleBottomPanel}
+                        className={`flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
+                          bottomPanelOpen
+                            ? "bg-zinc-800 text-amber-400"
+                            : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                        }`}
+                      />
+                    }
+                  >
+                    <Terminal className="h-4 w-4" />
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <span>Alternar Painel de Logs</span>
+                    <kbd className="rounded bg-zinc-800 px-1 py-0.5 font-mono text-[10px] text-zinc-300">
+                      Ctrl+J
+                    </kbd>
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
           </div>
         </aside>
       </TooltipProvider>

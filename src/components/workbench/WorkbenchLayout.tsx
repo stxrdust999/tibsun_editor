@@ -108,7 +108,8 @@ export function WorkbenchLayout() {
   useEffect(() => {
     const handleMouseMove = (event: MouseEvent) => {
       if (!isResizingRef.current) return;
-      const activityBarWidth = 48;
+      const activityBarEl = document.querySelector<HTMLElement>("[data-activity-bar]");
+      const activityBarWidth = activityBarEl ? activityBarEl.getBoundingClientRect().width : 48;
       setSidebarWidth(event.clientX - activityBarWidth);
     };
 
