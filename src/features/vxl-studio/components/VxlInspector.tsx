@@ -11,7 +11,7 @@ import {
   SkipBack,
 } from 'lucide-react';
 import { useState } from 'react';
-import { useTranslation } from '../../../i18n';
+import { type TranslationKey, useTranslation } from '../../../i18n';
 import { REMAP_PRESETS } from '../../../stores/usePaletteStore';
 import type {
   PaletteSummaryDto,
@@ -47,6 +47,15 @@ export interface VxlInspectorProps {
   onSelectRemap: (rgb: RgbTuple | null) => void;
   onSelectColorIndex: (colorIndex: number) => void;
 }
+
+/** Maps `REMAP_PRESETS` identifiers to their localized VXL Studio translation keys. */
+const REMAP_PRESET_LABEL_KEYS: Readonly<Record<string, TranslationKey>> = {
+  original: 'vxlStudio.remapPresets.original',
+  'gdi-gold': 'vxlStudio.remapPresets.gdiGold',
+  'nod-red': 'vxlStudio.remapPresets.nodRed',
+  blue: 'vxlStudio.remapPresets.blue',
+  green: 'vxlStudio.remapPresets.green',
+};
 
 /** Swatch preview hex colors aligned with `REMAP_PRESETS` from `usePaletteStore`. */
 function getRemapSwatchHex(rgb: RgbTuple | null): string {
@@ -316,11 +325,13 @@ export function VxlInspector({
           <div className="grid grid-cols-5 gap-1">
             {REMAP_PRESETS.map((preset) => {
               const selected = isRemapSelected(preset.rgb);
+              const presetLabelKey = REMAP_PRESET_LABEL_KEYS[preset.id];
+              const presetLabel = presetLabelKey ? t(presetLabelKey) : preset.label;
               return (
                 <button
                   key={preset.id}
                   type="button"
-                  title={preset.label}
+                  title={presetLabel}
                   onClick={() => onSelectRemap(preset.rgb)}
                   className={`flex flex-col items-center gap-0.5 rounded border p-1 text-[9px] transition-colors ${
                     selected
@@ -332,7 +343,7 @@ export function VxlInspector({
                     className="h-2.5 w-full rounded-xs border border-black/40"
                     style={{ backgroundColor: getRemapSwatchHex(preset.rgb) }}
                   />
-                  <span className="truncate">{preset.label.split(' ')[0]}</span>
+                  <span className="truncate">{presetLabel.split(' ')[0]}</span>
                 </button>
               );
             })}
@@ -356,7 +367,7 @@ export function VxlInspector({
           <span className="text-zinc-400">
             #{inspectedIndex} {inspectedIndex === 0 ? t('vxlStudio.inspector.emptyColor') : inspectedHex}
             {inspectedIndex >= 16 && inspectedIndex <= 31 && (
-              <span className="ml-1 text-amber-400">[REMAP]</span>
+              <span className="ml-1 text-amber-400">{t('vxlStudio.inspector.remapBadge')}</span>
             )}
           </span>
         </div>

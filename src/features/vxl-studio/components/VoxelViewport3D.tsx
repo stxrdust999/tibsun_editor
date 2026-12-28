@@ -42,9 +42,44 @@ interface SectionRenderEntry {
 }
 
 interface HoverTarget {
+  sectionIndex: number;
   coords: Array<[number, number, number]>;
   primaryCoord: [number, number, number];
   pickedColor: number | null;
+}
+
+/** Converts an optional 3x4 HVA transform matrix into a Three.js 4x4 affine matrix. */
+function buildHvaMatrix4(hvaMatrix: HvaMatrix3x4 | undefined): THREE.Matrix4 {
+  const matrix = new THREE.Matrix4();
+  if (!hvaMatrix) return matrix;
+  matrix.set(
+    hvaMatrix[0][0], hvaMatrix[0][1], hvaMatrix[0][2], hvaMatrix[0][3],
+    hvaMatrix[1][0], hvaMatrix[1][1], hvaMatrix[1][2], hvaMatrix[1][3],
+    hvaMatrix[2][0], hvaMatrix[2][1], hvaMatrix[2][2], hvaMatrix[2][3],
+    0, 0, 0, 1,
+  );
+  return matrix;
+}
+
+/** Applies an optional 3x4 HVA matrix directly to a Three.js Object3D or resets it to identity. */
+function applyOptionalHvaMatrix(
+  object: THREE.Object3D,
+  hvaMatrix: HvaMatrix3x4 | undefined,
+): void {
+  if (!hvaMatrix) {
+    object.matrixAutoUpdate = true;
+    object.position.set(0, 0, 0);
+    object.rotation.set(0, 0, 0);
+    object.scale.set(1, 1, 1);
+    object.updateMatrix();
+    object.updateMatrixWorld(true);
+    return;
+  }
+
+  object.matrixAutoUpdate = false;
+  object.matrix.copy(buildHvaMatrix4(hvaMatrix));
+  object.matrixWorldNeedsUpdate = true;
+  object.updateMatrixWorld(true);
 }
 
 /** Disposes all GPU geometries and materials owned by an Object3D subtree. */
@@ -195,18 +230,23 @@ export function VoxelViewport3D({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   const voxelRootRef = useRef<THREE.Group | null>(null);
+  const foundationRootRef = useRef<THREE.Group | null>(null);
   const gridRootRef = useRef<THREE.Group | null>(null);
   const groundPlaneRef = useRef<THREE.Mesh | null>(null);
+  const hoverRootRef = useRef<THREE.Group | null>(null);
+  const hoveredSectionIndexRef = useRef<number | null>(null);
   const sectionEntriesRef = useRef<Map<number, SectionRenderEntry>>(new Map());
 
   const ghostMeshesRef = useRef<THREE.Mesh[]>([]);
   const highlightWireframesRef = useRef<THREE.LineSegments[]>([]);
   const hasFramedInitialCameraRef = useRef(false);
+  const hasFramedHvaCameraRef = useRef(false);
 
   /** Latest reactive props mirrored into a ref so DOM pointer handlers never read stale state. */
   const latestPropsRef = useRef({
     sections,
     activeSectionIndex,
+    hvaMatrices,
     activeTool,
     selectedColorIndex,
     symmetryX,
@@ -221,6 +261,7 @@ export function VoxelViewport3D({
   latestPropsRef.current = {
     sections,
     activeSectionIndex,
+    hvaMatrices,
     activeTool,
     selectedColorIndex,
     symmetryX,
@@ -233,7 +274,7 @@ export function VoxelViewport3D({
     onPickColor,
   };
 
-  /** Frames the orbital camera at an isometric angle centered on the active section bounds. */
+  /** Frames the orbital camera at an isometric angle centered on the transformed active section bounds. */
   const resetCameraToSection = useCallback((section: VxlSectionMetaDto | undefined): void => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -245,17 +286,27 @@ export function VoxelViewport3D({
     const maxSpan = Math.max(cx, cy, cz);
     const distance = maxSpan * 1.65;
 
-    controls.target.set(cx / 2, cy / 2, Math.min(cz / 3, maxSpan / 4));
+    const activeMatrix = buildHvaMatrix4(
+      section ? latestPropsRef.current.hvaMatrices?.[section.index] : undefined,
+    );
+    const sectionCenter = new THREE.Vector3(
+      cx / 2,
+      cy / 2,
+      Math.min(cz / 3, maxSpan / 4),
+    ).applyMatrix4(activeMatrix);
+
+    controls.target.copy(sectionCenter);
     camera.position.set(
-      cx / 2 + distance * 0.78,
-      cy / 2 - distance * 0.78,
-      Math.max(8, cz * 0.65 + distance * 0.58),
+      sectionCenter.x + distance * 0.78,
+      sectionCenter.y - distance * 0.78,
+      sectionCenter.z + Math.max(8, cz * 0.35 + distance * 0.58),
     );
     controls.update();
   }, []);
 
   /** Hides all ghost placement previews and wireframe selection outlines. */
   const clearHoverIndicators = useCallback((): void => {
+    hoveredSectionIndexRef.current = null;
     for (const ghost of ghostMeshesRef.current) ghost.visible = false;
     for (const wireframe of highlightWireframesRef.current) wireframe.visible = false;
   }, []);
@@ -286,11 +337,14 @@ export function VoxelViewport3D({
 
       if (props.activeTool === 'eyedropper') {
         const meshes: THREE.InstancedMesh[] = [];
-        const meshToVoxels = new Map<THREE.InstancedMesh, VoxelCellData[]>();
-        for (const entry of sectionEntriesRef.current.values()) {
+        const meshToSection = new Map<
+          THREE.InstancedMesh,
+          { sectionIndex: number; voxels: VoxelCellData[] }
+        >();
+        for (const [sectionIndex, entry] of sectionEntriesRef.current.entries()) {
           if (entry.mesh && entry.group.visible) {
             meshes.push(entry.mesh);
-            meshToVoxels.set(entry.mesh, entry.voxels);
+            meshToSection.set(entry.mesh, { sectionIndex, voxels: entry.voxels });
           }
         }
         const hits = raycaster.intersectObjects(meshes, false);
@@ -298,10 +352,12 @@ export function VoxelViewport3D({
         if (!firstHit || firstHit.instanceId === undefined) return null;
 
         const hitMesh = firstHit.object as THREE.InstancedMesh;
-        const voxel = meshToVoxels.get(hitMesh)?.[firstHit.instanceId];
-        if (!voxel) return null;
+        const hitSection = meshToSection.get(hitMesh);
+        const voxel = hitSection?.voxels[firstHit.instanceId];
+        if (!hitSection || !voxel) return null;
 
         return {
+          sectionIndex: hitSection.sectionIndex,
           coords: [[voxel.x, voxel.y, voxel.z]],
           primaryCoord: [voxel.x, voxel.y, voxel.z],
           pickedColor: voxel.color,
@@ -331,6 +387,7 @@ export function VoxelViewport3D({
         if (coords.length === 0) return null;
 
         return {
+          sectionIndex: activeSection.index,
           coords,
           primaryCoord: [voxel.x, voxel.y, voxel.z],
           pickedColor: voxel.color,
@@ -361,6 +418,7 @@ export function VoxelViewport3D({
             );
             if (coords.length > 0) {
               return {
+                sectionIndex: activeSection.index,
                 coords,
                 primaryCoord: [nextX, nextY, nextZ],
                 pickedColor: null,
@@ -370,16 +428,26 @@ export function VoxelViewport3D({
         }
       }
 
-      /** Fallback for mode `add`: raycast onto the `z = 0` pixelated foundation grid plane. */
+      /** Fallback for mode `add`: raycast onto the transformed `z = 0` foundation grid plane. */
       const groundPlane = groundPlaneRef.current;
-      if (!groundPlane) return null;
+      const foundationRoot = foundationRootRef.current;
+      if (!groundPlane || !foundationRoot) return null;
 
+      foundationRoot.updateMatrixWorld(true);
       const groundHits = raycaster.intersectObject(groundPlane, false);
       const groundHit = groundHits[0];
       if (!groundHit) return null;
 
-      const cellX = Math.floor(groundHit.point.x);
-      const cellY = Math.floor(groundHit.point.y);
+      /** Transforms the world-space intersection point back into active section local voxel space. */
+      const localPoint = groundHit.point.clone();
+      const determinant = foundationRoot.matrixWorld.determinant();
+      if (Math.abs(determinant) > 1e-8) {
+        const inverseMatrix = foundationRoot.matrixWorld.clone().invert();
+        localPoint.applyMatrix4(inverseMatrix);
+      }
+
+      const cellX = Math.floor(localPoint.x);
+      const cellY = Math.floor(localPoint.y);
       const coords = expandSymmetryCoordinates(
         cellX,
         cellY,
@@ -393,6 +461,7 @@ export function VoxelViewport3D({
       if (coords.length === 0) return null;
 
       return {
+        sectionIndex: activeSection.index,
         coords,
         primaryCoord: [cellX, cellY, 0],
         pickedColor: null,
@@ -411,7 +480,11 @@ export function VoxelViewport3D({
       }
 
       setHoveredCoord(target.primaryCoord);
+      hoveredSectionIndexRef.current = target.sectionIndex;
       const props = latestPropsRef.current;
+
+      if (hoverRootRef.current)
+        applyOptionalHvaMatrix(hoverRootRef.current, props.hvaMatrices?.[target.sectionIndex]);
 
       if (props.activeTool === 'add') {
         const previewRgb = resolveVoxelRgb(
@@ -510,8 +583,13 @@ export function VoxelViewport3D({
     scene.add(voxelRoot);
     voxelRootRef.current = voxelRoot;
 
+    /** Shared parent for the visual foundation grid and invisible `z = 0` raycast plane so both track the active section's HVA matrix. */
+    const foundationRoot = new THREE.Group();
+    scene.add(foundationRoot);
+    foundationRootRef.current = foundationRoot;
+
     const gridRoot = new THREE.Group();
-    scene.add(gridRoot);
+    foundationRoot.add(gridRoot);
     gridRootRef.current = gridRoot;
 
     /** Invisible raycast plane at `z = 0` enabling Minecraft-style building on an empty foundation. */
@@ -522,8 +600,13 @@ export function VoxelViewport3D({
     });
     const groundPlane = new THREE.Mesh(groundGeometry, groundMaterial);
     groundPlane.position.set(8, 8, 0);
-    scene.add(groundPlane);
+    foundationRoot.add(groundPlane);
     groundPlaneRef.current = groundPlane;
+
+    /** Parent group for hover preview cubes and selection wireframes, aligned to the hovered section's HVA matrix. */
+    const hoverRoot = new THREE.Group();
+    scene.add(hoverRoot);
+    hoverRootRef.current = hoverRoot;
 
     /** Preallocates up to 4 ghost cubes and 4 wireframe boxes (base + X/Y/XY symmetry mirrors). */
     const ghostGeometry = new THREE.BoxGeometry(1.01, 1.01, 1.01);
@@ -540,13 +623,13 @@ export function VoxelViewport3D({
       });
       const ghostMesh = new THREE.Mesh(ghostGeometry, ghostMaterial);
       ghostMesh.visible = false;
-      scene.add(ghostMesh);
+      hoverRoot.add(ghostMesh);
       ghosts.push(ghostMesh);
 
       const wireframeMaterial = new THREE.LineBasicMaterial({ color: 0xef4444 });
       const wireframe = new THREE.LineSegments(wireframeEdgesGeometry, wireframeMaterial);
       wireframe.visible = false;
-      scene.add(wireframe);
+      hoverRoot.add(wireframe);
       wireframes.push(wireframe);
     }
     ghostMeshesRef.current = ghosts;
@@ -632,7 +715,7 @@ export function VoxelViewport3D({
       wireframeEdgesGeometry.dispose();
       for (const ghost of ghosts) (ghost.material as THREE.Material).dispose();
       for (const wireframe of wireframes) (wireframe.material as THREE.Material).dispose();
-      groundGeometry.dispose();
+      groundPlane.geometry.dispose();
       groundMaterial.dispose();
       disposeObjectTree(voxelRoot);
       disposeObjectTree(gridRoot);
@@ -645,8 +728,11 @@ export function VoxelViewport3D({
       controlsRef.current = null;
       rendererRef.current = null;
       voxelRootRef.current = null;
+      foundationRootRef.current = null;
       gridRootRef.current = null;
       groundPlaneRef.current = null;
+      hoverRootRef.current = null;
+      hoveredSectionIndexRef.current = null;
     };
   }, [clearHoverIndicators, resolveHoverTarget, updateHoverVisuals]);
 
@@ -737,32 +823,31 @@ export function VoxelViewport3D({
     }
   }, [hiddenSections, paletteColors, remapColor, sectionVoxels, sections]);
 
-  /** Applies per-frame 3x4 `.hva` transformation matrices directly to each section's Three.js Group. */
+  /** Applies per-frame 3x4 `.hva` transformation matrices to each section, the active foundation grid, and hover indicators. */
   useEffect(() => {
-    const transformMatrix = new THREE.Matrix4();
-
     for (const [sectionIndex, entry] of sectionEntriesRef.current.entries()) {
-      const matrix = hvaMatrices?.[sectionIndex];
-      if (!matrix) {
-        entry.group.matrixAutoUpdate = true;
-        entry.group.position.set(0, 0, 0);
-        entry.group.rotation.set(0, 0, 0);
-        entry.group.scale.set(1, 1, 1);
-        entry.group.updateMatrix();
-        continue;
-      }
-
-      entry.group.matrixAutoUpdate = false;
-      transformMatrix.set(
-        matrix[0][0], matrix[0][1], matrix[0][2], matrix[0][3],
-        matrix[1][0], matrix[1][1], matrix[1][2], matrix[1][3],
-        matrix[2][0], matrix[2][1], matrix[2][2], matrix[2][3],
-        0, 0, 0, 1,
-      );
-      entry.group.matrix.copy(transformMatrix);
-      entry.group.matrixWorldNeedsUpdate = true;
+      applyOptionalHvaMatrix(entry.group, hvaMatrices?.[sectionIndex]);
     }
-  }, [hvaMatrices, sectionVoxels, sections]);
+
+    const activeSection =
+      sections.find((section) => section.index === activeSectionIndex) ?? sections[0];
+    const activeHvaMatrix = activeSection ? hvaMatrices?.[activeSection.index] : undefined;
+
+    if (foundationRootRef.current)
+      applyOptionalHvaMatrix(foundationRootRef.current, activeHvaMatrix);
+
+    if (hoverRootRef.current) {
+      const hoverSectionIndex = hoveredSectionIndexRef.current ?? activeSection?.index;
+      const hoverHvaMatrix =
+        hoverSectionIndex !== undefined ? hvaMatrices?.[hoverSectionIndex] : undefined;
+      applyOptionalHvaMatrix(hoverRootRef.current, hoverHvaMatrix);
+    }
+
+    if (!hasFramedHvaCameraRef.current && hvaMatrices !== null && activeSection) {
+      hasFramedHvaCameraRef.current = true;
+      resetCameraToSection(activeSection);
+    }
+  }, [activeSectionIndex, hvaMatrices, resetCameraToSection, sectionVoxels, sections]);
 
   const activeSection =
     sections.find((section) => section.index === activeSectionIndex) ?? sections[0];

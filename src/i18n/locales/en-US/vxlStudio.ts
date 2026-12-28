@@ -67,6 +67,13 @@ export const vxlStudioEnUs: DeepStringRecord<typeof vxlStudioPtBr> = {
     hoverHint: "Hover over the foundation or a voxel",
     controlsHint: "Left: Edit · Right/Mid: Orbit · Shift+Right: Pan · Scroll: Zoom",
   },
+  remapPresets: {
+    original: "Original",
+    gdiGold: "GDI Gold",
+    nodRed: "Nod Red",
+    blue: "Blue",
+    green: "Green",
+  },
   inspector: {
     sectionsTitle: "Model Sections ({count})",
     sectionFallback: "Section #{index}",
@@ -88,6 +95,7 @@ export const vxlStudioEnUs: DeepStringRecord<typeof vxlStudioPtBr> = {
     remapLabel: "Faction / Remap (16..31)",
     selectedColor: "Color #{index}",
     emptyColor: "EMPTY",
+    remapBadge: "[REMAP]",
     transparentTooltip: "#0 — Transparent (unused in solid voxels)",
     colorTooltip: "#{index} — {hex}",
     colorTooltipRemap: "#{index} — {hex} (Faction Remap)",

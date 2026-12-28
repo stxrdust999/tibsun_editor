@@ -64,6 +64,13 @@ export const vxlStudioPtBr = {
     hoverHint: "Passe o cursor sobre a fundação ou sobre um voxel",
     controlsHint: "Esq: Editar · Dir/Meio: Orbitar · Shift+Dir: Pan · Scroll: Zoom",
   },
+  remapPresets: {
+    original: "Original",
+    gdiGold: "GDI Dourado",
+    nodRed: "Nod Vermelho",
+    blue: "Azul",
+    green: "Verde",
+  },
   inspector: {
     sectionsTitle: "Seções do Modelo ({count})",
     sectionFallback: "Seção #{index}",
@@ -85,6 +92,7 @@ export const vxlStudioPtBr = {
     remapLabel: "Facção / Remap (16..31)",
     selectedColor: "Cor #{index}",
     emptyColor: "VAZIO",
+    remapBadge: "[REMAP]",
     transparentTooltip: "#0 — Transparente (não usado em voxels sólidos)",
     colorTooltip: "#{index} — {hex}",
     colorTooltipRemap: "#{index} — {hex} (Remap Facção)",
