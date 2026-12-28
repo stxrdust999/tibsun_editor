@@ -55,6 +55,11 @@ export interface MixInfoDto {
   entries: MixEntryDto[];
 }
 
+/** Source descriptor for replacing the binary payload of an existing MIX entry in-place. */
+export type ReplaceMixEntrySourceDto =
+  | { kind: "file"; path: string }
+  | { kind: "mixEntry"; sourceMixId: number; sourceEntryId: number };
+
 /** Lightweight palette listing entry returned by `pal_list`. */
 export interface PaletteSummaryDto {
   palId: number;

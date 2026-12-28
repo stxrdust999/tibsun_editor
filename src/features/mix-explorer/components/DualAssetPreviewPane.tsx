@@ -1,13 +1,13 @@
 import {
+  AlertCircle,
   Box,
   ExternalLink,
   Layers,
   Loader2,
   Pause,
   Play,
-  RotateCcw,
   RefreshCw,
-  AlertCircle,
+  RotateCcw,
 } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -23,7 +23,12 @@ import {
   vxlOpenFile,
   vxlOpenFromMix,
 } from "../../../services/tauri/commands";
-import type { DualPreviewAsset } from "../../../stores/useMixStore";
+import {
+  type DualPreviewAsset,
+  type ShpPreviewBackgroundMode,
+  type ShpPreviewScaleMode,
+  useMixStore,
+} from "../../../stores/useMixStore";
 import { usePaletteStore } from "../../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../../stores/useWorkbenchStore";
 import type { RgbTuple, ShpInfoDto, VxlInfoDto } from "../../../types/ipc";
@@ -34,9 +39,6 @@ import {
   type VoxelCellData,
 } from "../../vxl-studio/utils/tsNormals";
 import { formatByteSize } from "../utils/mixHelpers";
-
-type PreviewScaleMode = "auto" | number;
-type PreviewBackgroundMode = "temperate" | "checker" | "black";
 
 const SHP_ZOOM_STEPS = [0.5, 1, 1.5, 2, 3, 4, 6, 8] as const;
 
@@ -72,7 +74,7 @@ function resolveNearestZoomStepIndex(scale: number): number {
 }
 
 /** Builds inline background style for the SHP canvas container. */
-function getCanvasBackgroundStyle(backgroundMode: PreviewBackgroundMode): CSSProperties {
+function getCanvasBackgroundStyle(backgroundMode: ShpPreviewBackgroundMode): CSSProperties {
   if (backgroundMode === "temperate") {
     return {
       backgroundColor: "#4b5d3f",
@@ -134,12 +136,15 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
   const activePaletteId = usePaletteStore((state) => state.activePaletteId);
   const remapColor = usePaletteStore((state) => state.remapColor);
   const openShpTab = useWorkbenchStore((state) => state.openShpTab);
+  const scaleMode = useMixStore((state) => state.shpPreviewScaleMode);
+  const setScaleMode = useMixStore((state) => state.setShpPreviewScaleMode);
+  const backgroundMode = useMixStore((state) => state.shpPreviewBackgroundMode);
+  const setBackgroundMode = useMixStore((state) => state.setShpPreviewBackgroundMode);
+  const dualPreviewRevision = useMixStore((state) => state.dualPreviewRevision);
 
   const [shpInfo, setShpInfo] = useState<ShpInfoDto | null>(null);
   const [frameIndex, setFrameIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [scaleMode, setScaleMode] = useState<PreviewScaleMode>("auto");
-  const [backgroundMode, setBackgroundMode] = useState<PreviewBackgroundMode>("temperate");
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -185,7 +190,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
       cancelled = true;
       if (loadedShpId !== null && !transferredToTabRef.current) void shpClose(loadedShpId);
     };
-  }, [asset, t]);
+  }, [asset, dualPreviewRevision, t]);
 
   /** Advances the active frame index when playback is enabled. */
   useEffect(() => {
@@ -248,7 +253,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
     const viewportElement = viewportRef.current;
     if (!viewportElement) return;
 
-    const resolveCurrentScale = (mode: PreviewScaleMode): number => {
+    const resolveCurrentScale = (mode: ShpPreviewScaleMode): number => {
       if (typeof mode === "number") return mode;
       if (!canvasRef.current || !shpInfo || shpInfo.width <= 0) return 1;
       const renderedWidth = canvasRef.current.getBoundingClientRect().width;
@@ -261,19 +266,33 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
       if (event.deltaY === 0) return;
 
       const direction = event.deltaY < 0 ? 1 : -1;
-      setScaleMode((previousMode) => {
-        const nearestIndex = resolveNearestZoomStepIndex(resolveCurrentScale(previousMode));
-        const nextIndex = Math.min(
-          SHP_ZOOM_STEPS.length - 1,
-          Math.max(0, nearestIndex + direction),
-        );
-        return SHP_ZOOM_STEPS[nextIndex];
-      });
+      const previousMode = useMixStore.getState().shpPreviewScaleMode;
+      const nearestIndex = resolveNearestZoomStepIndex(resolveCurrentScale(previousMode));
+      const nextIndex = Math.min(
+        SHP_ZOOM_STEPS.length - 1,
+        Math.max(0, nearestIndex + direction),
+      );
+      setScaleMode(SHP_ZOOM_STEPS[nextIndex]);
     };
 
     viewportElement.addEventListener("wheel", handleWheel, { passive: false });
     return () => viewportElement.removeEventListener("wheel", handleWheel);
-  }, [shpInfo]);
+  }, [setScaleMode, shpInfo]);
+
+  /** Resets SHP preview zoom back to `"auto"` on `Ctrl+0`. */
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const targetTag = (event.target as HTMLElement | null)?.tagName;
+      if (targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT") return;
+      if ((event.ctrlKey || event.metaKey) && event.key === "0") {
+        event.preventDefault();
+        setScaleMode("auto");
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [setScaleMode]);
 
   const handleOpenInStudio = useCallback(() => {
     if (!shpInfo) return;
@@ -318,6 +337,7 @@ function ShpAssetPreview({ asset }: { asset: DualPreviewAsset }) {
                 key={String(mode)}
                 type="button"
                 onClick={() => setScaleMode(mode)}
+                title={mode === "auto" ? t("mixExplorer.preview.scaleAutoTitle") : undefined}
                 className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
                   scaleMode === mode
                     ? "bg-[var(--color-accent)] text-white"
@@ -466,6 +486,7 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
   const activePalette = usePaletteStore((state) => state.activePalette);
   const remapColor = usePaletteStore((state) => state.remapColor);
   const openVxlTab = useWorkbenchStore((state) => state.openVxlTab);
+  const dualPreviewRevision = useMixStore((state) => state.dualPreviewRevision);
 
   const [vxlInfo, setVxlInfo] = useState<VxlInfoDto | null>(null);
   const [sectionsData, setSectionsData] = useState<LoadedSectionVoxels[]>([]);
@@ -537,7 +558,7 @@ function VxlAssetPreview({ asset }: { asset: DualPreviewAsset }) {
       cancelled = true;
       if (loadedVxlId !== null && !transferredToTabRef.current) void vxlClose(loadedVxlId);
     };
-  }, [asset, t]);
+  }, [asset, dualPreviewRevision, t]);
 
   /** Builds and runs the Three.js scene whenever voxel data, palette, or remap color changes. */
   useEffect(() => {

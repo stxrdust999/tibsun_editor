@@ -1,9 +1,17 @@
 //! Comandos IPC Tauri para navegação de diretórios do sistema de arquivos local.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use tauri::State;
+
+use crate::commands::lock_state;
+use crate::commands::mix::ReplaceMixEntrySourceDto;
+use crate::state::AppState;
 
 /// Metadados de um arquivo ou subdiretório retornado na listagem de uma pasta local.
 #[derive(Debug, Clone, Serialize)]
@@ -399,6 +407,153 @@ pub fn fs_duplicate_files(paths: Vec<String>) -> Result<Vec<String>, String> {
     Ok(created_paths)
 }
 
+/// Gera um caminho temporário único no mesmo diretório de `target_path` para gravação atômica.
+fn build_temp_replace_path(target_path: &Path) -> PathBuf {
+    let parent_dir = target_path.parent().unwrap_or_else(|| Path::new("."));
+    let base_name = target_path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("file");
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+
+    let mut attempt = 0usize;
+    loop {
+        let candidate = parent_dir.join(format!(
+            ".{base_name}.tibsun_replace_{pid}_{nanos}_{attempt}.tmp"
+        ));
+        if !candidate.exists() {
+            return candidate;
+        }
+        attempt += 1;
+    }
+}
+
+/// Substitui atomicamente apenas os bytes de `target_path` a partir de um arquivo ou entrada MIX, preservando caminho e nome.
+fn replace_file_content_in_state(
+    app_state: &mut AppState,
+    target_path: &str,
+    source: ReplaceMixEntrySourceDto,
+) -> Result<String, String> {
+    let trimmed_target = target_path.trim();
+    if trimmed_target.is_empty() {
+        return Err("caminho do arquivo alvo não informado".to_string());
+    }
+    let target = PathBuf::from(trimmed_target);
+    if !target.exists() {
+        return Err(format!("arquivo alvo '{trimmed_target}' não encontrado"));
+    }
+    if !target.is_file() {
+        return Err(format!(
+            "o caminho '{trimmed_target}' não é um arquivo regular e não pode ter seu conteúdo substituído"
+        ));
+    }
+
+    let replacement_bytes = match source {
+        ReplaceMixEntrySourceDto::File { path } => {
+            let trimmed_source = path.trim();
+            if trimmed_source.is_empty() {
+                return Err("caminho do arquivo de origem não informado".to_string());
+            }
+            let source_path = PathBuf::from(trimmed_source);
+            if !source_path.exists() {
+                return Err(format!("arquivo de origem '{trimmed_source}' não encontrado"));
+            }
+            if !source_path.is_file() {
+                return Err(format!(
+                    "o caminho de origem '{trimmed_source}' não é um arquivo regular"
+                ));
+            }
+            if paths_refer_to_same_file(&source_path, &target) {
+                return Err(
+                    "não é possível substituir o conteúdo de um arquivo usando ele mesmo como origem"
+                        .to_string(),
+                );
+            }
+            fs::read(&source_path).map_err(|error| {
+                format!(
+                    "falha ao ler arquivo de origem '{}': {error}",
+                    source_path.display()
+                )
+            })?
+        }
+        ReplaceMixEntrySourceDto::MixEntry {
+            source_mix_id,
+            source_entry_id,
+        } => {
+            let loaded = app_state
+                .mix_archives
+                .get_mut(&source_mix_id)
+                .ok_or_else(|| format!("arquivo MIX {source_mix_id} não encontrado na sessão"))?;
+            loaded
+                .archive
+                .read_entry_by_id(source_entry_id)
+                .map_err(|error| {
+                    format!(
+                        "falha ao ler entrada de origem 0x{source_entry_id:08X} no MIX {source_mix_id}: {error}"
+                    )
+                })?
+        }
+    };
+
+    let temp_path = build_temp_replace_path(&target);
+    {
+        let mut temp_file = File::create(&temp_path).map_err(|error| {
+            format!(
+                "falha ao criar arquivo temporário '{}': {error}",
+                temp_path.display()
+            )
+        })?;
+        if let Err(error) = temp_file.write_all(&replacement_bytes) {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao gravar arquivo temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+        if let Err(error) = temp_file.sync_all() {
+            drop(temp_file);
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!(
+                "falha ao sincronizar arquivo temporário '{}': {error}",
+                temp_path.display()
+            ));
+        }
+    }
+
+    let replace_result = fs::rename(&temp_path, &target).or_else(|_| {
+        if target.exists() {
+            fs::remove_file(&target)?;
+        }
+        fs::rename(&temp_path, &target)
+    });
+
+    if let Err(error) = replace_result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!(
+            "falha ao substituir conteúdo de '{}': {error}",
+            target.display()
+        ));
+    }
+
+    Ok(target.to_string_lossy().into_owned())
+}
+
+/// Substitui atomicamente o conteúdo binário de um arquivo local preservando seu nome e caminho originais.
+#[tauri::command]
+pub fn fs_replace_file_content(
+    target_path: String,
+    source: ReplaceMixEntrySourceDto,
+    state: State<'_, Mutex<AppState>>,
+) -> Result<String, String> {
+    let mut app_state = lock_state(&state)?;
+    replace_file_content_in_state(&mut app_state, &target_path, source)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -407,7 +562,10 @@ mod tests {
 
     use super::{
         fs_copy_files, fs_delete_files, fs_duplicate_files, fs_list_directory, fs_rename_entry,
+        replace_file_content_in_state,
     };
+    use crate::commands::mix::ReplaceMixEntrySourceDto;
+    use crate::state::AppState;
 
     /// Cria um diretório temporário isolado para o teste unitário.
     fn create_temp_test_dir(label: &str) -> PathBuf {
@@ -708,6 +866,97 @@ mod tests {
         ]);
         assert!(invalid_result.is_err());
         assert!(!root.join("notes - copia (2)").exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replace_file_content_overwrites_target_bytes_from_file_preserving_name() {
+        let root = create_temp_test_dir("replace_file_ok");
+        let target_file = root.join("gactwr.shp");
+        let source_file = root.join("new_tower.shp");
+        fs::write(&target_file, b"OLD_TOWER_BYTES").expect("arquivo alvo");
+        fs::write(&source_file, b"NEW_TOWER_BYTES_12345").expect("arquivo fonte");
+
+        let mut app_state = AppState::new();
+        let target_str = target_file.to_string_lossy().into_owned();
+        let replaced_path = replace_file_content_in_state(
+            &mut app_state,
+            &target_str,
+            ReplaceMixEntrySourceDto::File {
+                path: source_file.to_string_lossy().into_owned(),
+            },
+        )
+        .expect("substituição de conteúdo File -> File deve funcionar");
+
+        assert_eq!(replaced_path, target_str);
+        assert_eq!(
+            fs::read(&target_file).expect("leitura do alvo atualizado"),
+            b"NEW_TOWER_BYTES_12345"
+        );
+        assert_eq!(
+            fs::read(&source_file).expect("arquivo fonte deve permanecer intacto"),
+            b"NEW_TOWER_BYTES_12345"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replace_file_content_rejects_directory_missing_target_and_same_file() {
+        let root = create_temp_test_dir("replace_file_errors");
+        let regular_file = root.join("rules.ini");
+        let other_file = root.join("art.ini");
+        let sub_dir = root.join("SubDir");
+        fs::write(&regular_file, b"[General]\n").expect("arquivo regular");
+        fs::write(&other_file, b"[Art]\n").expect("outro arquivo");
+        fs::create_dir(&sub_dir).expect("subdiretório");
+
+        let mut app_state = AppState::new();
+
+        // Rejeita diretório como destino.
+        let dir_target_result = replace_file_content_in_state(
+            &mut app_state,
+            &sub_dir.to_string_lossy(),
+            ReplaceMixEntrySourceDto::File {
+                path: other_file.to_string_lossy().into_owned(),
+            },
+        );
+        assert!(dir_target_result.is_err());
+
+        // Rejeita alvo inexistente.
+        let missing_target_result = replace_file_content_in_state(
+            &mut app_state,
+            &root.join("missing.ini").to_string_lossy(),
+            ReplaceMixEntrySourceDto::File {
+                path: other_file.to_string_lossy().into_owned(),
+            },
+        );
+        assert!(missing_target_result.is_err());
+
+        // Rejeita substituição usando o mesmo arquivo como origem e destino.
+        let same_file_result = replace_file_content_in_state(
+            &mut app_state,
+            &regular_file.to_string_lossy(),
+            ReplaceMixEntrySourceDto::File {
+                path: regular_file.to_string_lossy().into_owned(),
+            },
+        );
+        assert!(same_file_result.is_err());
+        assert_eq!(
+            fs::read(&regular_file).expect("conteúdo original preservado"),
+            b"[General]\n"
+        );
+
+        // Rejeita diretório como origem.
+        let dir_source_result = replace_file_content_in_state(
+            &mut app_state,
+            &regular_file.to_string_lossy(),
+            ReplaceMixEntrySourceDto::File {
+                path: sub_dir.to_string_lossy().into_owned(),
+            },
+        );
+        assert!(dir_source_result.is_err());
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -11,10 +11,11 @@ import {
   Hash,
   Palette,
   Pencil,
+  Replace,
   Trash2,
 } from "lucide-react";
 import type React from "react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -45,8 +46,13 @@ interface MixEntryListProps {
   parentArchiveName: string | null;
   canDeleteEntries?: boolean;
   canPaste?: boolean;
+  canReplaceInPlace?: boolean;
+  replaceSourceName?: string | null;
+  initialScrollTop?: number;
+  onScrollTopChange?: (scrollTop: number) => void;
   onNavigateUp: () => void;
   onRowClick: (entry: MixEntryDto, event: React.MouseEvent<HTMLDivElement>) => void;
+  onNavigateSelection?: (entry: MixEntryDto, extendRange: boolean) => void;
   onContextMenuEntry?: (entry: MixEntryDto) => void;
   onSelectAll?: () => void;
   onActivateEntry: (entry: MixEntryDto) => void;
@@ -55,6 +61,7 @@ interface MixEntryListProps {
   onDeleteEntries?: (entries: MixEntryDto[]) => void;
   onCopyEntries?: (entries: MixEntryDto[]) => void;
   onPaste?: () => void;
+  onReplaceEntryContent?: (entry: MixEntryDto) => void;
   onDuplicateEntries?: (entries: MixEntryDto[]) => void;
   onRenameEntry?: (entry: MixEntryDto) => void;
 }
@@ -86,8 +93,13 @@ export function MixEntryList({
   parentArchiveName,
   canDeleteEntries = true,
   canPaste = false,
+  canReplaceInPlace = false,
+  replaceSourceName = null,
+  initialScrollTop,
+  onScrollTopChange,
   onNavigateUp,
   onRowClick,
+  onNavigateSelection,
   onContextMenuEntry,
   onSelectAll,
   onActivateEntry,
@@ -96,14 +108,57 @@ export function MixEntryList({
   onDeleteEntries,
   onCopyEntries,
   onPaste,
+  onReplaceEntryContent,
   onDuplicateEntries,
   onRenameEntry,
 }: MixEntryListProps) {
   const { t } = useTranslation();
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const focusedEntryIdRef = useRef<number | null>(null);
+  const initialScrollTopRef = useRef<number | undefined>(initialScrollTop);
+  initialScrollTopRef.current = initialScrollTop;
+
   const selectedEntries = useMemo(
     () => entries.filter((entry) => selectedEntryIds.has(entry.id)),
     [entries, selectedEntryIds],
   );
+
+  /** Restores the persisted scroll offset whenever the active MIX archive changes. */
+  useEffect(() => {
+    const container = listContainerRef.current;
+    if (!container || initialScrollTopRef.current === undefined) return;
+    container.scrollTop = initialScrollTopRef.current;
+  }, [mixId]);
+
+  /** Scrolls the target entry row into view smoothly inside the list container. */
+  function scrollEntryIntoView(entryId: number) {
+    const rowElement = listContainerRef.current?.querySelector<HTMLElement>(
+      `[data-entry-id="${entryId}"]`,
+    );
+    rowElement?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Resolves the current focused entry index for keyboard navigation. */
+  function resolveCurrentEntryIndex(): number {
+    if (focusedEntryIdRef.current !== null) {
+      const focusedIndex = entries.findIndex((item) => item.id === focusedEntryIdRef.current);
+      if (focusedIndex >= 0) return focusedIndex;
+    }
+    if (selectedEntries.length > 0) {
+      const lastSelected = selectedEntries[selectedEntries.length - 1];
+      return entries.findIndex((item) => item.id === lastSelected.id);
+    }
+    return -1;
+  }
+
+  /** Computes the number of visible rows to jump on `PageUp` / `PageDown`. */
+  function resolvePageStep(): number {
+    const container = listContainerRef.current;
+    if (!container) return 12;
+    const firstRow = container.querySelector<HTMLElement>("[data-entry-id]");
+    const rowHeight = firstRow?.offsetHeight ?? 28;
+    return Math.max(1, Math.floor(container.clientHeight / Math.max(1, rowHeight)) - 1);
+  }
 
   /** Serializes all selected entries (or the dragged entry alone) for extraction onto a Windows pane. */
   function handleDragStart(entry: MixEntryDto, event: React.DragEvent<HTMLDivElement>) {
@@ -121,13 +176,64 @@ export function MixEntryList({
     startExplorerDrag(payload, event.dataTransfer);
   }
 
-  /** Handles keyboard shortcuts (`Ctrl+A`, `Ctrl+C`, `Ctrl+V`, `Ctrl+D`, `F2`, `Delete`) on the list. */
+  /** Handles keyboard navigation and shortcuts on the MIX entry list. */
   function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const targetTag = (event.target as HTMLElement | null)?.tagName;
     if (targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT") return;
 
     const isModifier = event.ctrlKey || event.metaKey;
     const lowerKey = event.key.toLowerCase();
+
+    if (
+      !isModifier &&
+      (event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === "PageDown" ||
+        event.key === "PageUp")
+    ) {
+      if (entries.length === 0) return;
+      event.preventDefault();
+
+      const currentIndex = resolveCurrentEntryIndex();
+      let nextIndex = 0;
+
+      if (event.key === "ArrowDown")
+        nextIndex = currentIndex < 0 ? 0 : Math.min(entries.length - 1, currentIndex + 1);
+      else if (event.key === "ArrowUp")
+        nextIndex = currentIndex < 0 ? entries.length - 1 : Math.max(0, currentIndex - 1);
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = entries.length - 1;
+      else if (event.key === "PageDown") {
+        const baseIndex = currentIndex < 0 ? 0 : currentIndex;
+        nextIndex = Math.min(entries.length - 1, baseIndex + resolvePageStep());
+      } else if (event.key === "PageUp") {
+        const baseIndex = currentIndex < 0 ? 0 : currentIndex;
+        nextIndex = Math.max(0, baseIndex - resolvePageStep());
+      }
+
+      const targetEntry = entries[nextIndex];
+      if (!targetEntry) return;
+      focusedEntryIdRef.current = targetEntry.id;
+      onNavigateSelection?.(targetEntry, event.shiftKey);
+      scrollEntryIntoView(targetEntry.id);
+      return;
+    }
+
+    if (!isModifier && event.key === "Enter") {
+      if (selectedEntries.length !== 1) return;
+      event.preventDefault();
+      onActivateEntry(selectedEntries[0]);
+      return;
+    }
+
+    if (!isModifier && event.key === "Backspace") {
+      if (parentArchiveName === null) return;
+      event.preventDefault();
+      onNavigateUp();
+      return;
+    }
 
     if (isModifier && lowerKey === "a") {
       if (!onSelectAll) return;
@@ -140,6 +246,13 @@ export function MixEntryList({
       if (!onCopyEntries || selectedEntries.length === 0) return;
       event.preventDefault();
       onCopyEntries(selectedEntries);
+      return;
+    }
+
+    if (isModifier && event.shiftKey && lowerKey === "v") {
+      if (!onReplaceEntryContent || !canReplaceInPlace || selectedEntries.length !== 1) return;
+      event.preventDefault();
+      onReplaceEntryContent(selectedEntries[0]);
       return;
     }
 
@@ -211,12 +324,19 @@ export function MixEntryList({
                 <div
                   role="option"
                   aria-selected={isSelected}
+                  data-entry-id={entry.id}
                   draggable
                   onDragStart={(event) => handleDragStart(entry, event)}
                   onDragEnd={endExplorerDrag}
-                  onClick={(event) => onRowClick(entry, event)}
+                  onClick={(event) => {
+                    focusedEntryIdRef.current = entry.id;
+                    onRowClick(entry, event);
+                  }}
                   onDoubleClick={() => onActivateEntry(entry)}
-                  onContextMenu={() => onContextMenuEntry?.(entry)}
+                  onContextMenu={() => {
+                    focusedEntryIdRef.current = entry.id;
+                    onContextMenuEntry?.(entry);
+                  }}
                   title={
                     isNestedMix
                       ? t("mixExplorer.entryList.nestedMixTooltip", { name: displayName })
@@ -342,6 +462,7 @@ export function MixEntryList({
                     </ContextMenuItem>
                     {(onCopyEntries ||
                       onPaste ||
+                      (onReplaceEntryContent && canDeleteEntries) ||
                       (onDuplicateEntries && canDeleteEntries) ||
                       (onRenameEntry && canDeleteEntries)) && <ContextMenuSeparator />}
                     {onCopyEntries && (
@@ -356,6 +477,23 @@ export function MixEntryList({
                         <ClipboardPaste className="h-3.5 w-3.5 text-zinc-400" />
                         <span>{t("common.paste")}</span>
                         <Kbd className="ml-auto">Ctrl+V</Kbd>
+                      </ContextMenuItem>
+                    )}
+                    {onReplaceEntryContent && canDeleteEntries && (
+                      <ContextMenuItem
+                        disabled={!canReplaceInPlace}
+                        title={
+                          canReplaceInPlace && replaceSourceName
+                            ? t("mixExplorer.entryList.replaceContentWithSource", {
+                                sourceName: replaceSourceName,
+                              })
+                            : undefined
+                        }
+                        onClick={() => onReplaceEntryContent(entry)}
+                      >
+                        <Replace className="h-3.5 w-3.5 text-amber-400" />
+                        <span>{t("mixExplorer.entryList.replaceContentWithCopied")}</span>
+                        <Kbd className="ml-auto">Ctrl+Shift+V</Kbd>
                       </ContextMenuItem>
                     )}
                     {onDuplicateEntries && canDeleteEntries && (
@@ -405,8 +543,10 @@ export function MixEntryList({
 
   return (
     <div
+      ref={listContainerRef}
       tabIndex={0}
       onKeyDown={handleKeyDown}
+      onScroll={(event) => onScrollTopChange?.(event.currentTarget.scrollTop)}
       className="flex-1 overflow-y-auto focus:outline-none"
       role="listbox"
       aria-multiselectable="true"

@@ -18,6 +18,7 @@ import type {
   PalBatchExportResultDto,
   PaletteDto,
   PaletteSummaryDto,
+  ReplaceMixEntrySourceDto,
   RgbTuple,
   ShpCompressionMode,
   ShpDitherMode,
@@ -225,6 +226,23 @@ export async function mixDuplicateEntries(
   return invoke<MixInfoDto>("mix_duplicate_entries", { mixId, entryIds });
 }
 
+/** Atomically replaces only the binary payload of an existing MIX entry while keeping its name and ID. */
+export async function mixReplaceEntryContent(
+  targetMixId: number,
+  targetEntryId: number,
+  source: ReplaceMixEntrySourceDto,
+): Promise<MixInfoDto> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webMixReplaceEntryContent(targetMixId, targetEntryId, source);
+  }
+  return invoke<MixInfoDto>("mix_replace_entry_content", {
+    targetMixId,
+    targetEntryId,
+    source,
+  });
+}
+
 /* ---------------------------- FILESYSTEM IPC ----------------------------- */
 
 /** Lists subdirectories and files inside a host filesystem path for the Explorer pane. */
@@ -250,6 +268,18 @@ export async function fsRenameEntry(path: string, newName: string): Promise<stri
 /** Duplicates one or more files on the host filesystem and returns the created file paths. */
 export async function fsDuplicateFiles(paths: string[]): Promise<string[]> {
   return invoke<string[]>("fs_duplicate_files", { paths });
+}
+
+/** Atomically replaces only the binary content of an existing host file while preserving its path and filename. */
+export async function fsReplaceFileContent(
+  targetPath: string,
+  source: ReplaceMixEntrySourceDto,
+): Promise<string> {
+  if (isWebFallbackActive()) {
+    const fallback = await import("./webFallback");
+    return fallback.webFsReplaceFileContent(targetPath, source);
+  }
+  return invoke<string>("fs_replace_file_content", { targetPath, source });
 }
 
 /* ------------------------------ PALETTE IPC ------------------------------ */

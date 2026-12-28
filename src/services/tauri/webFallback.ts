@@ -5,6 +5,7 @@ import type {
   MixInfoDto,
   PaletteDto,
   PaletteSummaryDto,
+  ReplaceMixEntrySourceDto,
   RgbTuple,
   ShpCompressionMode,
   ShpFrameMetaDto,
@@ -1300,5 +1301,26 @@ export async function webVxlSaveToMix(
 ): Promise<MixInfoDto> {
   throw new Error(
     "Salvar VXL diretamente em arquivos .mix não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
+  );
+}
+
+/** Rejects in-place MIX entry replacement in browser-only development mode. */
+export async function webMixReplaceEntryContent(
+  _targetMixId: number,
+  _targetEntryId: number,
+  _source: ReplaceMixEntrySourceDto,
+): Promise<MixInfoDto> {
+  throw new Error(
+    "Substituir conteúdo de entradas em arquivos .mix não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
+  );
+}
+
+/** Rejects in-place host file content replacement in browser-only development mode. */
+export async function webFsReplaceFileContent(
+  _targetPath: string,
+  _source: ReplaceMixEntrySourceDto,
+): Promise<string> {
+  throw new Error(
+    "Substituir conteúdo de arquivos em disco não é suportado no modo navegador dev; utilize o aplicativo desktop Tauri.",
   );
 }

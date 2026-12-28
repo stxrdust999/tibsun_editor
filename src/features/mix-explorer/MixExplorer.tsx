@@ -15,6 +15,8 @@ import {
   Loader2,
   Lock,
   PackagePlus,
+  Pin,
+  PinOff,
   Plus,
   Search,
   ShieldCheck,
@@ -40,6 +42,7 @@ import {
   mixExtractEntries,
   mixExtractEntry,
   mixInsertFiles,
+  mixReplaceEntryContent,
   openDirectoryDialog,
   openFileDialog,
   saveFileDialog,
@@ -48,10 +51,15 @@ import {
   vxlOpenFromMix,
 } from "../../services/tauri/commands";
 import { useGameStore } from "../../stores/useGameStore";
-import { type FavoriteFolderItem, useMixStore } from "../../stores/useMixStore";
+import {
+  type DualSidebarTab,
+  type ExplorerClipboardPayload,
+  type FavoriteFolderItem,
+  useMixStore,
+} from "../../stores/useMixStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
-import type { MixEntryDto, MixInfoDto } from "../../types/ipc";
+import type { MixEntryDto, MixInfoDto, ReplaceMixEntrySourceDto } from "../../types/ipc";
 import { DualAssetPreviewPane } from "./components/DualAssetPreviewPane";
 import { MixEntryList } from "./components/MixEntryList";
 import { MixPackModal } from "./components/MixPackModal";
@@ -87,6 +95,92 @@ interface PendingMixDelete {
   entries: MixEntryDto[];
 }
 
+interface PendingMixReplace {
+  targetArchive: MixInfoDto;
+  targetEntry: MixEntryDto;
+  source: ReplaceMixEntrySourceDto;
+  sourceName: string;
+  sourceExt: string;
+  targetExt: string;
+}
+
+/** Extracts the lowercase file extension (including the leading dot), or `""` when absent. */
+function getLowercaseExtension(filename: string): string {
+  const dotIndex = filename.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === filename.length - 1) return "";
+  return filename.slice(dotIndex).toLowerCase();
+}
+
+/** Resolves a single-item clipboard payload into a `ReplaceMixEntrySourceDto` and display filename. */
+function resolveSingleClipboardSource(
+  clipboard: ExplorerClipboardPayload | null,
+): { source: ReplaceMixEntrySourceDto; name: string } | null {
+  if (!clipboard) return null;
+  if (clipboard.source === "windows-files" && clipboard.files.length === 1)
+    return {
+      source: { kind: "file", path: clipboard.files[0].path },
+      name: clipboard.files[0].name,
+    };
+  if (clipboard.source === "mix" && clipboard.entries.length === 1)
+    return {
+      source: {
+        kind: "mixEntry",
+        sourceMixId: clipboard.mixId,
+        sourceEntryId: clipboard.entries[0].entryId,
+      },
+      name: clipboard.entries[0].name,
+    };
+  return null;
+}
+
+/** Reloads any open studio tab bound to the replaced MIX entry without stealing active focus. */
+async function reloadOpenTabsForMixEntry(
+  targetMixId: number,
+  targetEntryId: number,
+  onReloaded: (tabTitle: string) => void,
+): Promise<void> {
+  const workbench = useWorkbenchStore.getState();
+  const matchingTabs = workbench.tabs.filter(
+    (tab) => tab.mixId === targetMixId && tab.entryId === targetEntryId,
+  );
+  if (matchingTabs.length === 0) return;
+
+  const previousActiveTabId = workbench.activeTabId;
+  const sourceMeta = { mixId: targetMixId, entryId: targetEntryId };
+
+  for (const tab of matchingTabs) {
+    try {
+      if (tab.kind === "shp") {
+        await workbench.closeTab(tab.id);
+        const shpInfo = await shpOpenFromMix(targetMixId, targetEntryId);
+        workbench.openShpTab(shpInfo, sourceMeta);
+        onReloaded(shpInfo.name);
+      } else if (tab.kind === "ini") {
+        await workbench.closeTab(tab.id);
+        const iniInfo = await iniOpenFromMix(targetMixId, targetEntryId);
+        workbench.openIniTab(iniInfo, sourceMeta);
+        onReloaded(iniInfo.name);
+      } else if (tab.kind === "vxl") {
+        await workbench.closeTab(tab.id);
+        const vxlInfo = await vxlOpenFromMix(targetMixId, targetEntryId);
+        workbench.openVxlTab(vxlInfo, sourceMeta);
+        onReloaded(vxlInfo.name);
+      } else if (tab.kind === "tmp") {
+        await workbench.closeTab(tab.id);
+        const tmpInfo = await tmpOpenFromMix(targetMixId, targetEntryId);
+        workbench.openTmpTab(tmpInfo, sourceMeta);
+        onReloaded(tmpInfo.name);
+      }
+    } catch {
+      // Ignore individual tab reload errors when replaced bytes cannot be parsed by that studio.
+    }
+  }
+
+  const currentTabs = useWorkbenchStore.getState().tabs;
+  if (currentTabs.some((tab) => tab.id === previousActiveTabId))
+    useWorkbenchStore.getState().setActiveTab(previousActiveTabId);
+}
+
 /** Extracts the trailing folder name from a filesystem path for compact display. */
 function getFolderDisplayName(folderPath: string): string {
   const segments = folderPath.split(/[\\/]/).filter((segment) => segment.length > 0);
@@ -114,6 +208,14 @@ export function MixExplorer() {
   const focusedDualPane = useMixStore((state) => state.focusedDualPane);
   const dualPaneAssignments = useMixStore((state) => state.dualPaneAssignments);
   const dualPreviewAsset = useMixStore((state) => state.dualPreviewAsset);
+  const pinnedDualSidebarTab = useMixStore((state) => state.pinnedDualSidebarTab);
+  const toggleDualSidebarTabPin = useMixStore((state) => state.toggleDualSidebarTabPin);
+  const setPinnedDualSidebarTab = useMixStore((state) => state.setPinnedDualSidebarTab);
+  const explorerClipboard = useMixStore((state) => state.explorerClipboard);
+  const setExplorerClipboard = useMixStore((state) => state.setExplorerClipboard);
+  const bumpDualPreviewRevision = useMixStore((state) => state.bumpDualPreviewRevision);
+  const sidebarScrollByMixId = useMixStore((state) => state.sidebarScrollByMixId);
+  const setSidebarScrollForMix = useMixStore((state) => state.setSidebarScrollForMix);
   const favoriteFolders = useMixStore((state) => state.favoriteFolders);
   const sidebarFilters = useMixStore((state) => state.sidebarFilters);
   const toggleSidebarFilter = useMixStore((state) => state.toggleSidebarFilter);
@@ -161,13 +263,26 @@ export function MixExplorer() {
   const [isDragOverArchive, setIsDragOverArchive] = useState(false);
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingMixOverwrite | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingMixDelete | null>(null);
-  const [dualSidebarTab, setDualSidebarTab] = useState<"mix" | "preview">("mix");
+  const [pendingReplace, setPendingReplace] = useState<PendingMixReplace | null>(null);
+  const [dualSidebarTab, setDualSidebarTab] = useState<DualSidebarTab>(() => {
+    const initialState = useMixStore.getState();
+    if (initialState.pinnedDualSidebarTab !== null) return initialState.pinnedDualSidebarTab;
+    return initialState.dualPreviewAsset ? "preview" : "mix";
+  });
 
-  /** Switches the Dual Explorer sidebar to Preview when a previewable asset is selected. */
+  /** Auto-switches the Dual Explorer sidebar tab on asset selection unless a tab is pinned. */
   useEffect(() => {
+    if (useMixStore.getState().pinnedDualSidebarTab !== null) return;
     if (dualPreviewAsset) setDualSidebarTab("preview");
     else setDualSidebarTab("mix");
   }, [dualPreviewAsset]);
+
+  /** Switches the Dual Explorer sidebar tab manually and clears any pin on the opposite tab. */
+  function handleSelectDualSidebarTab(targetTab: DualSidebarTab) {
+    if (pinnedDualSidebarTab !== null && pinnedDualSidebarTab !== targetTab)
+      setPinnedDualSidebarTab(null);
+    setDualSidebarTab(targetTab);
+  }
 
   const activeStackItem =
     navigationStack.length > 0 ? navigationStack[navigationStack.length - 1] : null;
@@ -600,6 +715,139 @@ export function MixExplorer() {
     setAnchorEntryId(allIds[0] ?? null);
   }
 
+  /** Updates selection and store focus when navigating the list via keyboard arrows/Home/End/PageUp/PageDown. */
+  function handleNavigateSelection(entry: MixEntryDto, extendRange: boolean) {
+    if (!activeArchive) return;
+
+    if (extendRange && anchorEntryId !== null) {
+      const anchorIndex = filteredEntries.findIndex((item) => item.id === anchorEntryId);
+      const targetIndex = filteredEntries.findIndex((item) => item.id === entry.id);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        setSelectedEntryIds(filteredEntries.slice(start, end + 1).map((item) => item.id));
+        selectEntry(activeArchive.mixId, entry.id);
+        return;
+      }
+    }
+
+    setSelectedEntryIds([entry.id]);
+    setAnchorEntryId(entry.id);
+    selectEntry(activeArchive.mixId, entry.id);
+  }
+
+  /** Stores selected MIX entries in the shared Explorer clipboard. */
+  function handleCopyEntries(entriesToCopy: MixEntryDto[]) {
+    if (!activeArchive || entriesToCopy.length === 0) return;
+    setExplorerClipboard({
+      source: "mix",
+      mixId: activeArchive.mixId,
+      entries: entriesToCopy.map((entry) => ({
+        entryId: entry.id,
+        name: getSuggestedExtractFilename(entry),
+      })),
+    });
+    addLog(
+      "info",
+      "MIX",
+      t("mixExplorer.logs.entriesCopiedClipboard", {
+        count: entriesToCopy.length,
+        archiveName: activeArchive.name,
+      }),
+    );
+  }
+
+  const singleClipboardSource = useMemo(
+    () => resolveSingleClipboardSource(explorerClipboard),
+    [explorerClipboard],
+  );
+
+  /** Atomically replaces a MIX entry's bytes in place, refreshes caches/preview, and reloads open tabs. */
+  async function commitReplaceEntryContent(
+    targetArchive: MixInfoDto,
+    targetEntry: MixEntryDto,
+    source: ReplaceMixEntrySourceDto,
+    sourceName: string,
+  ) {
+    const targetName = getEntryDisplayName(targetEntry);
+    setIsBusyAction(true);
+    try {
+      const updatedArchive = await mixReplaceEntryContent(
+        targetArchive.mixId,
+        targetEntry.id,
+        source,
+      );
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      bumpDualPreviewRevision();
+      addLog(
+        "success",
+        "MIX",
+        t("mixExplorer.logs.entryContentReplaced", {
+          targetName,
+          sourceName,
+          archiveName: updatedArchive.name,
+        }),
+      );
+      if (targetArchive.isEncrypted)
+        addLog(
+          "warning",
+          "MIX",
+          t("mixExplorer.logs.reencryptedWarning", { archiveName: updatedArchive.name }),
+        );
+      await reloadOpenTabsForMixEntry(targetArchive.mixId, targetEntry.id, (reloadedName) => {
+        addLog("info", "MIX", t("mixExplorer.logs.openTabReloaded", { name: reloadedName }));
+      });
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.entryContentReplaceFailed", {
+          targetName,
+          archiveName: targetArchive.name,
+          error: String(error),
+        }),
+      );
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Validates editability and extension parity before replacing a MIX entry's content in place. */
+  function handleRequestReplaceEntryContent(entry: MixEntryDto) {
+    if (!activeArchive || !singleClipboardSource) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        t("mixExplorer.logs.nestedReplaceBlocked", { archiveName: activeArchive.name }),
+      );
+      return;
+    }
+
+    const sourceExt = getLowercaseExtension(singleClipboardSource.name);
+    const targetExt = getLowercaseExtension(getEntryDisplayName(entry));
+
+    if (sourceExt !== targetExt) {
+      setPendingReplace({
+        targetArchive: activeArchive,
+        targetEntry: entry,
+        source: singleClipboardSource.source,
+        sourceName: singleClipboardSource.name,
+        sourceExt: sourceExt || t("mixExplorer.modals.replaceNoExt"),
+        targetExt: targetExt || t("mixExplorer.modals.replaceNoExt"),
+      });
+      return;
+    }
+
+    void commitReplaceEntryContent(
+      activeArchive,
+      entry,
+      singleClipboardSource.source,
+      singleClipboardSource.name,
+    );
+  }
+
   /** Prompts for a destination directory and extracts multiple selected MIX entries in one batch. */
   async function handleExtractEntries(entriesToExtract: MixEntryDto[]) {
     if (!activeArchive || entriesToExtract.length === 0) return;
@@ -776,10 +1024,10 @@ export function MixExplorer() {
 
       {/* dual explorer sidebar tabs - section */}
       {isDualExplorerActive && (
-        <div className="flex border-b border-zinc-800 bg-zinc-900/50">
+        <div className="flex items-stretch border-b border-zinc-800 bg-zinc-900/50">
           <button
             type="button"
-            onClick={() => setDualSidebarTab("mix")}
+            onClick={() => handleSelectDualSidebarTab("mix")}
             className={`flex-1 border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors ${
               dualSidebarTab === "mix"
                 ? "border-amber-400 text-zinc-100"
@@ -790,7 +1038,7 @@ export function MixExplorer() {
           </button>
           <button
             type="button"
-            onClick={() => setDualSidebarTab("preview")}
+            onClick={() => handleSelectDualSidebarTab("preview")}
             className={`inline-flex flex-1 items-center justify-center gap-1.5 border-b-2 px-2 py-1.5 text-[11px] font-medium transition-colors ${
               dualSidebarTab === "preview"
                 ? "border-amber-400 text-zinc-100"
@@ -805,6 +1053,38 @@ export function MixExplorer() {
               />
             )}
           </button>
+          <div className="flex items-center border-l border-zinc-800/80 px-1">
+            {(() => {
+              const isActiveTabPinned = pinnedDualSidebarTab === dualSidebarTab;
+              const activeTabLabel =
+                dualSidebarTab === "mix"
+                  ? t("mixExplorer.tabs.mixFolder")
+                  : t("mixExplorer.tabs.preview");
+              const pinActionLabel = isActiveTabPinned
+                ? t("mixExplorer.tabs.unpinTab", { tab: activeTabLabel })
+                : t("mixExplorer.tabs.pinTab", { tab: activeTabLabel });
+              return (
+                <button
+                  type="button"
+                  onClick={() => toggleDualSidebarTabPin(dualSidebarTab)}
+                  aria-pressed={isActiveTabPinned}
+                  title={pinActionLabel}
+                  aria-label={pinActionLabel}
+                  className={`inline-flex items-center justify-center rounded p-1 transition-colors ${
+                    isActiveTabPinned
+                      ? "bg-amber-500/20 text-amber-400 hover:bg-amber-500/30"
+                      : "text-zinc-400 hover:bg-zinc-800/80 hover:text-amber-300"
+                  }`}
+                >
+                  {isActiveTabPinned ? (
+                    <PinOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Pin className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              );
+            })()}
+          </div>
         </div>
       )}
 
@@ -1302,14 +1582,23 @@ export function MixExplorer() {
               selectedEntryIds={selectedEntryIdSet}
               parentArchiveName={parentArchiveName}
               canDeleteEntries={activeArchive.path !== null}
+              canReplaceInPlace={activeArchive.path !== null && singleClipboardSource !== null}
+              replaceSourceName={singleClipboardSource?.name ?? null}
+              initialScrollTop={sidebarScrollByMixId[activeArchive.mixId] ?? 0}
+              onScrollTopChange={(scrollTop) =>
+                setSidebarScrollForMix(activeArchive.mixId, scrollTop)
+              }
               onNavigateUp={handleNavigateUp}
               onRowClick={handleRowClick}
+              onNavigateSelection={handleNavigateSelection}
               onContextMenuEntry={handleContextMenuEntry}
               onSelectAll={handleSelectAll}
               onActivateEntry={handleActivateEntry}
               onExtractEntry={handleExtractEntry}
               onExtractEntries={(batch) => void handleExtractEntries(batch)}
               onDeleteEntries={handleRequestDeleteEntries}
+              onCopyEntries={handleCopyEntries}
+              onReplaceEntryContent={handleRequestReplaceEntryContent}
             />
           ) : (
             <MixThumbnailGrid
@@ -1516,6 +1805,66 @@ export function MixExplorer() {
                 className="rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
                 {t("mixExplorer.actions.delete")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* replace in-place extension mismatch confirmation modal - component */}
+      {pendingReplace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mix-explorer-replace-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="mix-explorer-replace-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                {t("mixExplorer.modals.replaceMismatchTitle")}
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>
+                {t("mixExplorer.modals.replaceMismatchDescription", {
+                  sourceName: pendingReplace.sourceName,
+                  sourceExt: pendingReplace.sourceExt,
+                  targetName: getEntryDisplayName(pendingReplace.targetEntry),
+                  targetExt: pendingReplace.targetExt,
+                  archiveName: pendingReplace.targetArchive.name,
+                })}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingReplace(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingReplace;
+                  setPendingReplace(null);
+                  void commitReplaceEntryContent(
+                    pending.targetArchive,
+                    pending.targetEntry,
+                    pending.source,
+                    pending.sourceName,
+                  );
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                {t("mixExplorer.actions.replace")}
               </button>
             </div>
           </div>

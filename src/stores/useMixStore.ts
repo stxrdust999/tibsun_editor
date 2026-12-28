@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { tStatic } from "../i18n";
 import {
   toggleFilterSelection,
   type ExplorerSortDirection,
@@ -24,6 +25,9 @@ export interface SelectedMixEntry {
 
 /** Target pane identifier inside the Dual Explorer tab. */
 export type DualPaneId = "left" | "right";
+
+/** Active sidebar tab identifier when Dual Explorer mode is open. */
+export type DualSidebarTab = "mix" | "preview";
 
 /** Monotonically sequenced assignment binding a MIX archive to a Dual Explorer pane. */
 export interface DualPaneMixAssignment {
@@ -83,6 +87,12 @@ export type DualPreviewAsset =
       name: string;
       size: number;
     };
+
+/** Zoom mode persisted across SHP preview selections in Dual Explorer. */
+export type ShpPreviewScaleMode = "auto" | number;
+
+/** Canvas background style persisted across SHP preview selections in Dual Explorer. */
+export type ShpPreviewBackgroundMode = "temperate" | "checker" | "black";
 
 const EXPLORER_FILTERS_STORAGE_KEY = "tibsun_explorer_filters_v1";
 const EXPLORER_FAVORITES_STORAGE_KEY = "tibsun_explorer_favorites_v1";
@@ -376,6 +386,18 @@ interface MixState {
   quickShortcuts: QuickShortcutItem[];
   /** Asset currently previewed in the sidebar during Dual Explorer mode. */
   dualPreviewAsset: DualPreviewAsset | null;
+  /** Pin state per Dual Explorer pane preventing automatic sidebar assignment overwrites. */
+  pinnedDualPanes: Record<DualPaneId, boolean>;
+  /** Pinned Dual Explorer sidebar tab preventing automatic switches between MIX / Folder and Preview. */
+  pinnedDualSidebarTab: DualSidebarTab | null;
+  /** Monotonic revision counter bumped after in-place MIX replacements to refresh active previews. */
+  dualPreviewRevision: number;
+  /** Persisted sidebar list scroll offset indexed by `mixId`. */
+  sidebarScrollByMixId: Record<number, number>;
+  /** Persisted zoom mode for the SHP sidebar preview pane. */
+  shpPreviewScaleMode: ShpPreviewScaleMode;
+  /** Persisted background style for the SHP sidebar preview pane. */
+  shpPreviewBackgroundMode: ShpPreviewBackgroundMode;
   /** Persisted file-type filter chips active in the sidebar MIX Explorer (empty means all). */
   sidebarFilters: MixFilterKind[];
   /** Persisted file-type filter chips per Dual Explorer pane (empty means all). */
@@ -407,6 +429,13 @@ interface MixState {
   ) => void;
   reorderQuickShortcuts: (fromIndex: number, toIndex: number) => void;
   setDualPreviewAsset: (asset: DualPreviewAsset | null) => void;
+  toggleDualPanePin: (pane: DualPaneId) => void;
+  toggleDualSidebarTabPin: (tab: DualSidebarTab) => void;
+  setPinnedDualSidebarTab: (tab: DualSidebarTab | null) => void;
+  bumpDualPreviewRevision: () => void;
+  setSidebarScrollForMix: (mixId: number, scrollTop: number) => void;
+  setShpPreviewScaleMode: (mode: ShpPreviewScaleMode) => void;
+  setShpPreviewBackgroundMode: (mode: ShpPreviewBackgroundMode) => void;
   toggleSidebarFilter: (chip: MixFilterKind) => void;
   toggleDualPaneFilter: (pane: DualPaneId, chip: MixFilterKind) => void;
   toggleDualPaneSort: (pane: DualPaneId, field: ExplorerSortField) => void;
@@ -430,6 +459,12 @@ export const useMixStore = create<MixState>((set, get) => ({
   favoriteFolders: initialFavoriteFolders,
   quickShortcuts: initialQuickShortcuts,
   dualPreviewAsset: null,
+  pinnedDualPanes: { left: false, right: false },
+  pinnedDualSidebarTab: null,
+  dualPreviewRevision: 0,
+  sidebarScrollByMixId: {},
+  shpPreviewScaleMode: "auto",
+  shpPreviewBackgroundMode: "temperate",
   sidebarFilters: initialPersistedFilters.sidebarFilters,
   dualPaneFilters: initialPersistedFilters.dualPaneFilters,
   dualPaneSorts: initialPersistedFilters.dualPaneSorts,
@@ -559,8 +594,21 @@ export const useMixStore = create<MixState>((set, get) => ({
   setFocusedDualPane: (pane) => set({ focusedDualPane: pane }),
 
   assignMixToFocusedPane: (mixId) => {
-    const targetPane = get().focusedDualPane;
-    get().assignMixToPane(targetPane, mixId);
+    const { focusedDualPane, pinnedDualPanes, assignMixToPane } = get();
+    if (!pinnedDualPanes[focusedDualPane]) {
+      assignMixToPane(focusedDualPane, mixId);
+      return;
+    }
+
+    const oppositePane: DualPaneId = focusedDualPane === "left" ? "right" : "left";
+    if (!pinnedDualPanes[oppositePane]) {
+      assignMixToPane(oppositePane, mixId);
+      return;
+    }
+
+    useWorkbenchStore
+      .getState()
+      .addLog("warning", "MIX", tStatic("mixExplorer.logs.bothDualPanesPinned"));
   },
 
   assignMixToPane: (pane, mixId) => {
@@ -577,7 +625,20 @@ export const useMixStore = create<MixState>((set, get) => ({
     const normalizedPath = normalizeExplorerPath(path);
     if (!normalizedPath) return;
 
-    const targetPane = get().focusedDualPane;
+    const { focusedDualPane, pinnedDualPanes } = get();
+    let targetPane: DualPaneId = focusedDualPane;
+
+    if (pinnedDualPanes[focusedDualPane]) {
+      const oppositePane: DualPaneId = focusedDualPane === "left" ? "right" : "left";
+      if (!pinnedDualPanes[oppositePane]) targetPane = oppositePane;
+      else {
+        useWorkbenchStore
+          .getState()
+          .addLog("warning", "MIX", tStatic("mixExplorer.logs.bothDualPanesPinned"));
+        return;
+      }
+    }
+
     const assignment: DualPaneFolderAssignment = {
       path: normalizedPath,
       seq: dualAssignmentSeq++,
@@ -733,7 +794,43 @@ export const useMixStore = create<MixState>((set, get) => ({
     savePersistedQuickShortcuts(nextShortcuts);
   },
 
-  setDualPreviewAsset: (asset) => set({ dualPreviewAsset: asset }),
+  setDualPreviewAsset: (asset) => {
+    /** Keeps the last previewed asset visible when the Preview tab is pinned and selection clears. */
+    if (get().pinnedDualSidebarTab === "preview" && asset === null) return;
+    set({ dualPreviewAsset: asset });
+  },
+
+  toggleDualPanePin: (pane) =>
+    set((state) => ({
+      pinnedDualPanes: {
+        ...state.pinnedDualPanes,
+        [pane]: !state.pinnedDualPanes[pane],
+      },
+    })),
+
+  toggleDualSidebarTabPin: (tab) =>
+    set((state) => ({
+      pinnedDualSidebarTab: state.pinnedDualSidebarTab === tab ? null : tab,
+    })),
+
+  setPinnedDualSidebarTab: (tab) => set({ pinnedDualSidebarTab: tab }),
+
+  bumpDualPreviewRevision: () =>
+    set((state) => ({
+      dualPreviewRevision: state.dualPreviewRevision + 1,
+    })),
+
+  setSidebarScrollForMix: (mixId, scrollTop) =>
+    set((state) => ({
+      sidebarScrollByMixId: {
+        ...state.sidebarScrollByMixId,
+        [mixId]: scrollTop,
+      },
+    })),
+
+  setShpPreviewScaleMode: (mode) => set({ shpPreviewScaleMode: mode }),
+
+  setShpPreviewBackgroundMode: (mode) => set({ shpPreviewBackgroundMode: mode }),
 
   toggleSidebarFilter: (chip) => {
     const nextSidebarFilters = toggleFilterSelection(get().sidebarFilters, chip);
@@ -821,6 +918,9 @@ export const useMixStore = create<MixState>((set, get) => ({
           ? null
           : state.explorerClipboard;
 
+      const nextSidebarScrollByMixId = { ...state.sidebarScrollByMixId };
+      delete nextSidebarScrollByMixId[mixId];
+
       return {
         archives: nextArchives,
         rootMixIds: nextRootMixIds,
@@ -830,6 +930,7 @@ export const useMixStore = create<MixState>((set, get) => ({
         dualPaneAssignments: nextDualPaneAssignments,
         dualPreviewAsset: nextDualPreviewAsset,
         explorerClipboard: nextExplorerClipboard,
+        sidebarScrollByMixId: nextSidebarScrollByMixId,
       };
     });
   },

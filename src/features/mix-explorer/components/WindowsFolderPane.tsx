@@ -17,7 +17,10 @@ import {
   Gamepad2,
   Loader2,
   Pencil,
+  Pin,
+  PinOff,
   RefreshCw,
+  Replace,
   Search,
   Star,
   Trash2,
@@ -46,6 +49,7 @@ import {
   fsDuplicateFiles,
   fsListDirectory,
   fsRenameEntry,
+  fsReplaceFileContent,
   iniOpenFile,
   mixExtractEntries,
   openDirectoryDialog,
@@ -55,10 +59,14 @@ import {
   vxlOpenFile,
 } from "../../../services/tauri/commands";
 import { useGameStore } from "../../../stores/useGameStore";
-import { useMixStore } from "../../../stores/useMixStore";
+import { type ExplorerClipboardPayload, useMixStore } from "../../../stores/useMixStore";
 import { usePaletteStore } from "../../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../../stores/useWorkbenchStore";
-import type { DirectoryListingDto, FsEntryDto } from "../../../types/ipc";
+import type {
+  DirectoryListingDto,
+  FsEntryDto,
+  ReplaceMixEntrySourceDto,
+} from "../../../types/ipc";
 import {
   type ExplorerSortDirection,
   type ExplorerSortField,
@@ -360,6 +368,102 @@ export function parseExplorerDragPayload(
   return normalizeDragPayload(activeExplorerDragPayload);
 }
 
+interface PendingFileReplace {
+  targetEntry: FsEntryDto;
+  source: ReplaceMixEntrySourceDto;
+  sourceName: string;
+  sourceExt: string;
+  targetExt: string;
+}
+
+/** Extracts the lowercase file extension (including the leading dot), or `""` when absent. */
+function getLowercaseExtension(filename: string): string {
+  const dotIndex = filename.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === filename.length - 1) return "";
+  return filename.slice(dotIndex).toLowerCase();
+}
+
+/** Resolves a single-item clipboard payload into a `ReplaceMixEntrySourceDto` and display filename. */
+function resolveSingleClipboardSource(
+  clipboard: ExplorerClipboardPayload | null,
+): { source: ReplaceMixEntrySourceDto; name: string } | null {
+  if (!clipboard) return null;
+  if (clipboard.source === "windows-files" && clipboard.files.length === 1)
+    return {
+      source: { kind: "file", path: clipboard.files[0].path },
+      name: clipboard.files[0].name,
+    };
+  if (clipboard.source === "mix" && clipboard.entries.length === 1)
+    return {
+      source: {
+        kind: "mixEntry",
+        sourceMixId: clipboard.mixId,
+        sourceEntryId: clipboard.entries[0].entryId,
+      },
+      name: clipboard.entries[0].name,
+    };
+  return null;
+}
+
+/** Reloads any open studio tab bound to the replaced host file path without stealing active focus. */
+async function reloadOpenTabsForFilePath(
+  targetPath: string,
+  onReloaded: (tabTitle: string) => void,
+): Promise<void> {
+  const normalizedTarget = normalizeComparablePath(targetPath);
+  const workbench = useWorkbenchStore.getState();
+
+  const matchingTabs = workbench.tabs.filter((tab) => {
+    let documentPath: string | null | undefined;
+    if (tab.kind === "shp" && tab.shpId !== undefined)
+      documentPath = workbench.shpDocuments[tab.shpId]?.path;
+    else if (tab.kind === "ini" && tab.iniId !== undefined)
+      documentPath = workbench.iniDocuments[tab.iniId]?.path;
+    else if (tab.kind === "vxl" && tab.vxlId !== undefined)
+      documentPath = workbench.vxlDocuments[tab.vxlId]?.path;
+    else if (tab.kind === "tmp" && tab.tmpId !== undefined)
+      documentPath = workbench.tmpDocuments[tab.tmpId]?.path;
+
+    return Boolean(documentPath) && normalizeComparablePath(documentPath!) === normalizedTarget;
+  });
+
+  if (matchingTabs.length === 0) return;
+
+  const previousActiveTabId = workbench.activeTabId;
+
+  for (const tab of matchingTabs) {
+    try {
+      if (tab.kind === "shp") {
+        await workbench.closeTab(tab.id);
+        const shpInfo = await shpOpenFile(targetPath);
+        workbench.openShpTab(shpInfo);
+        onReloaded(shpInfo.name);
+      } else if (tab.kind === "ini") {
+        await workbench.closeTab(tab.id);
+        const iniInfo = await iniOpenFile(targetPath);
+        workbench.openIniTab(iniInfo);
+        onReloaded(iniInfo.name);
+      } else if (tab.kind === "vxl") {
+        await workbench.closeTab(tab.id);
+        const vxlInfo = await vxlOpenFile(targetPath);
+        workbench.openVxlTab(vxlInfo);
+        onReloaded(vxlInfo.name);
+      } else if (tab.kind === "tmp") {
+        await workbench.closeTab(tab.id);
+        const tmpInfo = await tmpOpenFile(targetPath);
+        workbench.openTmpTab(tmpInfo);
+        onReloaded(tmpInfo.name);
+      }
+    } catch {
+      // Ignore individual tab reload errors when replaced bytes cannot be parsed by that studio.
+    }
+  }
+
+  const currentTabs = useWorkbenchStore.getState().tabs;
+  if (currentTabs.some((tab) => tab.id === previousActiveTabId))
+    useWorkbenchStore.getState().setActiveTab(previousActiveTabId);
+}
+
 interface WindowsFolderPaneProps {
   initialPath?: string | null;
   onPathChange?: (path: string) => void;
@@ -374,6 +478,8 @@ interface WindowsFolderPaneProps {
   canGoForward?: boolean;
   onGoBack?: () => void;
   onGoForward?: () => void;
+  isPinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 /**
@@ -396,11 +502,14 @@ export function WindowsFolderPane({
   canGoForward = false,
   onGoBack,
   onGoForward,
+  isPinned = false,
+  onTogglePin,
 }: WindowsFolderPaneProps) {
   const { t } = useTranslation();
   const gameDir = useGameStore((state) => state.gameDir);
   const openMixFile = useMixStore((state) => state.openMixFile);
   const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
+  const bumpDualPreviewRevision = useMixStore((state) => state.bumpDualPreviewRevision);
   const explorerClipboard = useMixStore((state) => state.explorerClipboard);
   const setExplorerClipboard = useMixStore((state) => state.setExplorerClipboard);
   const favoriteFolders = useMixStore((state) => state.favoriteFolders);
@@ -430,11 +539,15 @@ export function WindowsFolderPane({
   const [pendingDeleteFiles, setPendingDeleteFiles] = useState<FsEntryDto[] | null>(null);
   const [pendingRenameEntry, setPendingRenameEntry] = useState<FsEntryDto | null>(null);
   const [renameInputValue, setRenameInputValue] = useState("");
+  const [renameBackendError, setRenameBackendError] = useState<string | null>(null);
   const [pendingPasteOverwrite, setPendingPasteOverwrite] = useState<{
     files: WindowsDraggedFile[];
     conflictingNames: string[];
   } | null>(null);
+  const [pendingReplace, setPendingReplace] = useState<PendingFileReplace | null>(null);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const focusedPathRef = useRef<string | null>(null);
 
   const activeFilters =
     controlledFilters !== undefined && onToggleFilter !== undefined
@@ -596,6 +709,8 @@ export function WindowsFolderPane({
 
   /** Handles single, `Ctrl+Click`, and `Shift+Click` selection across visible rows. */
   function handleRowClick(entry: FsEntryDto, event: React.MouseEvent<HTMLDivElement>) {
+    focusedPathRef.current = entry.path;
+
     if (event.shiftKey && anchorPath !== null) {
       const anchorIndex = filteredEntries.findIndex((item) => item.path === anchorPath);
       const targetIndex = filteredEntries.findIndex((item) => item.path === entry.path);
@@ -876,6 +991,89 @@ export function WindowsFolderPane({
   );
   const selectedFileCount = selectedFiles.length;
 
+  const singleClipboardSource = useMemo(
+    () => resolveSingleClipboardSource(explorerClipboard),
+    [explorerClipboard],
+  );
+
+  /** Reports whether the current single-item clipboard can replace `targetEntry`'s binary content. */
+  function canReplaceTargetFile(targetEntry: FsEntryDto): boolean {
+    if (targetEntry.isDir || !singleClipboardSource) return false;
+    if (
+      singleClipboardSource.source.kind === "file" &&
+      normalizeComparablePath(singleClipboardSource.source.path) ===
+        normalizeComparablePath(targetEntry.path)
+    )
+      return false;
+    return true;
+  }
+
+  /** Atomically replaces a host file's bytes in place, refreshes the listing/preview, and reloads open tabs. */
+  async function commitReplaceFileContent(
+    targetEntry: FsEntryDto,
+    source: ReplaceMixEntrySourceDto,
+    sourceName: string,
+  ) {
+    if (!currentPath) return;
+    setIsBusyAction(true);
+    try {
+      await fsReplaceFileContent(targetEntry.path, source);
+      await loadDirectory(currentPath);
+      bumpDualPreviewRevision();
+      addLog(
+        "success",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.fileContentReplaced", {
+          targetName: targetEntry.name,
+          sourceName,
+        }),
+      );
+      await reloadOpenTabsForFilePath(targetEntry.path, (reloadedName) => {
+        addLog(
+          "info",
+          t("mixExplorer.logs.folderCategory"),
+          t("mixExplorer.logs.openTabReloadedFromDisk", { name: reloadedName }),
+        );
+      });
+    } catch (error) {
+      addLog(
+        "error",
+        t("mixExplorer.logs.folderCategory"),
+        t("mixExplorer.logs.fileContentReplaceFailed", {
+          targetName: targetEntry.name,
+          error: String(error),
+        }),
+      );
+    } finally {
+      setIsBusyAction(false);
+    }
+  }
+
+  /** Checks extension parity before replacing a host file's binary content in place. */
+  function handleRequestReplaceFileContent(targetEntry: FsEntryDto) {
+    if (!canReplaceTargetFile(targetEntry) || !singleClipboardSource) return;
+
+    const sourceExt = getLowercaseExtension(singleClipboardSource.name);
+    const targetExt = getLowercaseExtension(targetEntry.name);
+
+    if (sourceExt !== targetExt) {
+      setPendingReplace({
+        targetEntry,
+        source: singleClipboardSource.source,
+        sourceName: singleClipboardSource.name,
+        sourceExt: sourceExt || t("mixExplorer.modals.replaceNoExt"),
+        targetExt: targetExt || t("mixExplorer.modals.replaceNoExt"),
+      });
+      return;
+    }
+
+    void commitReplaceFileContent(
+      targetEntry,
+      singleClipboardSource.source,
+      singleClipboardSource.name,
+    );
+  }
+
   /** Stores selected regular host files in the shared Explorer clipboard. */
   function handleCopyFiles(files: FsEntryDto[]) {
     if (!currentPath) return;
@@ -1029,21 +1227,47 @@ export function WindowsFolderPane({
   function handleOpenRenameModal(entry: FsEntryDto) {
     setPendingRenameEntry(entry);
     setRenameInputValue(entry.name);
+    setRenameBackendError(null);
   }
 
-  /** Commits the host filesystem rename via `fs_rename_entry` and reloads the folder. */
+  /** Real-time inline validation for host filesystem rename collisions and invalid separators. */
+  const renameValidationError = useMemo(() => {
+    if (!pendingRenameEntry) return null;
+    const trimmed = renameInputValue.trim();
+    if (trimmed.length === 0) return null;
+    if (trimmed.includes("/") || trimmed.includes("\\"))
+      return t("mixExplorer.modals.renameValidationSeparators");
+
+    const collidingEntry = (listing?.entries ?? []).find(
+      (candidate) =>
+        candidate.path !== pendingRenameEntry.path &&
+        candidate.name.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (collidingEntry)
+      return t("mixExplorer.modals.renameValidationCollision", { name: collidingEntry.name });
+    return null;
+  }, [listing?.entries, pendingRenameEntry, renameInputValue, t]);
+
+  const activeRenameError = renameValidationError ?? renameBackendError;
+
+  /** Commits the host filesystem rename via `fs_rename_entry` and keeps the modal open on error. */
   async function handleConfirmRename() {
-    if (!pendingRenameEntry || !currentPath) return;
+    if (!pendingRenameEntry || !currentPath || isBusyAction) return;
     const trimmedName = renameInputValue.trim();
-    if (trimmedName.length === 0) return;
+    if (trimmedName.length === 0 || renameValidationError !== null) return;
 
     const targetEntry = pendingRenameEntry;
-    setPendingRenameEntry(null);
-    if (trimmedName === targetEntry.name) return;
+    if (trimmedName === targetEntry.name) {
+      setPendingRenameEntry(null);
+      setRenameBackendError(null);
+      return;
+    }
 
     setIsBusyAction(true);
+    setRenameBackendError(null);
     try {
       await fsRenameEntry(targetEntry.path, trimmedName);
+      setPendingRenameEntry(null);
       addLog(
         "success",
         t("mixExplorer.logs.folderCategory"),
@@ -1054,12 +1278,14 @@ export function WindowsFolderPane({
       );
       await loadDirectory(currentPath);
     } catch (error) {
+      const errorText = String(error);
+      setRenameBackendError(errorText);
       addLog(
         "error",
         t("mixExplorer.logs.folderCategory"),
         t("mixExplorer.logs.diskEntryRenameFailed", {
           name: targetEntry.name,
-          error: String(error),
+          error: errorText,
         }),
       );
     } finally {
@@ -1067,13 +1293,110 @@ export function WindowsFolderPane({
     }
   }
 
-  /** Handles keyboard shortcuts (`Ctrl+A`, `Ctrl+C`, `Ctrl+V`, `Ctrl+D`, `F2`, `Delete`) on the folder list. */
+  /** Scrolls the target folder row index into view inside the list container. */
+  function scrollRowIntoView(rowIndex: number) {
+    const rowElement = listContainerRef.current?.querySelector<HTMLElement>(
+      `[data-entry-index="${rowIndex}"]`,
+    );
+    rowElement?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Computes the visible row step for `PageUp` / `PageDown` navigation. */
+  function resolvePageStep(): number {
+    const container = listContainerRef.current;
+    if (!container) return 12;
+    const firstRow = container.querySelector<HTMLElement>("[data-entry-index]");
+    const rowHeight = firstRow?.offsetHeight ?? 28;
+    return Math.max(1, Math.floor(container.clientHeight / Math.max(1, rowHeight)) - 1);
+  }
+
+  /** Handles keyboard navigation and shortcuts on the folder list. */
   function handleListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
     const targetTag = (event.target as HTMLElement | null)?.tagName;
     if (targetTag === "INPUT" || targetTag === "TEXTAREA" || targetTag === "SELECT") return;
 
     const isModifier = event.ctrlKey || event.metaKey;
     const lowerKey = event.key.toLowerCase();
+
+    if (
+      !isModifier &&
+      (event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End" ||
+        event.key === "PageDown" ||
+        event.key === "PageUp")
+    ) {
+      if (filteredEntries.length === 0) return;
+      event.preventDefault();
+
+      let currentIndex = -1;
+      if (focusedPathRef.current !== null)
+        currentIndex = filteredEntries.findIndex((item) => item.path === focusedPathRef.current);
+      if (currentIndex < 0 && selectedPaths.length > 0) {
+        const lastSelectedPath = selectedPaths[selectedPaths.length - 1];
+        currentIndex = filteredEntries.findIndex((item) => item.path === lastSelectedPath);
+      }
+
+      let nextIndex = 0;
+      if (event.key === "ArrowDown")
+        nextIndex = currentIndex < 0 ? 0 : Math.min(filteredEntries.length - 1, currentIndex + 1);
+      else if (event.key === "ArrowUp")
+        nextIndex =
+          currentIndex < 0 ? filteredEntries.length - 1 : Math.max(0, currentIndex - 1);
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = filteredEntries.length - 1;
+      else if (event.key === "PageDown") {
+        const baseIndex = currentIndex < 0 ? 0 : currentIndex;
+        nextIndex = Math.min(filteredEntries.length - 1, baseIndex + resolvePageStep());
+      } else if (event.key === "PageUp") {
+        const baseIndex = currentIndex < 0 ? 0 : currentIndex;
+        nextIndex = Math.max(0, baseIndex - resolvePageStep());
+      }
+
+      const targetEntry = filteredEntries[nextIndex];
+      if (!targetEntry) return;
+      focusedPathRef.current = targetEntry.path;
+
+      if (event.shiftKey && anchorPath !== null) {
+        const anchorIndex = filteredEntries.findIndex((item) => item.path === anchorPath);
+        if (anchorIndex >= 0) {
+          const start = Math.min(anchorIndex, nextIndex);
+          const end = Math.max(anchorIndex, nextIndex);
+          setSelectedPaths(filteredEntries.slice(start, end + 1).map((item) => item.path));
+          scrollRowIntoView(nextIndex);
+          return;
+        }
+      }
+
+      setSelectedPaths([targetEntry.path]);
+      setAnchorPath(targetEntry.path);
+      if (!targetEntry.isDir && (targetEntry.kind === "shp" || targetEntry.kind === "vxl"))
+        setDualPreviewAsset({
+          source: "file",
+          kind: targetEntry.kind,
+          path: targetEntry.path,
+          name: targetEntry.name,
+          size: targetEntry.size,
+        });
+      else setDualPreviewAsset(null);
+      scrollRowIntoView(nextIndex);
+      return;
+    }
+
+    if (!isModifier && event.key === "Enter") {
+      if (selectedEntries.length !== 1) return;
+      event.preventDefault();
+      void handleActivateEntry(selectedEntries[0]);
+      return;
+    }
+
+    if (!isModifier && event.key === "Backspace") {
+      if (!listing?.parentPath) return;
+      event.preventDefault();
+      void loadDirectory(listing.parentPath);
+      return;
+    }
 
     if (isModifier && lowerKey === "a") {
       event.preventDefault();
@@ -1089,6 +1412,15 @@ export function WindowsFolderPane({
       if (selectedFiles.length === 0) return;
       event.preventDefault();
       handleCopyFiles(selectedFiles);
+      return;
+    }
+
+    if (isModifier && event.shiftKey && lowerKey === "v") {
+      if (selectedEntries.length !== 1) return;
+      const targetEntry = selectedEntries[0];
+      if (!canReplaceTargetFile(targetEntry)) return;
+      event.preventDefault();
+      handleRequestReplaceFileContent(targetEntry);
       return;
     }
 
@@ -1302,6 +1634,32 @@ export function WindowsFolderPane({
               }`}
             />
           </button>
+
+          {/* pin pane toggle - action */}
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={onTogglePin}
+              aria-pressed={isPinned}
+              title={
+                isPinned
+                  ? t("mixExplorer.toolbar.unpinPane")
+                  : t("mixExplorer.toolbar.pinPane")
+              }
+              aria-label={
+                isPinned
+                  ? t("mixExplorer.toolbar.unpinPane")
+                  : t("mixExplorer.toolbar.pinPane")
+              }
+              className={`rounded p-1 transition-colors ${
+                isPinned
+                  ? "bg-amber-500/20 text-amber-400 hover:bg-amber-500/30"
+                  : "border-0 bg-transparent text-zinc-400 hover:bg-zinc-800/80 hover:text-amber-300"
+              }`}
+            >
+              {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+            </button>
+          )}
         </div>
 
         {/* search & filter chips - section */}
@@ -1393,6 +1751,7 @@ export function WindowsFolderPane({
         </div>
       ) : (
         <div
+          ref={listContainerRef}
           tabIndex={0}
           onKeyDown={handleListKeyDown}
           className="flex-1 overflow-y-auto focus:outline-none"
@@ -1430,20 +1789,23 @@ export function WindowsFolderPane({
                     {t("mixExplorer.windowsPane.emptyFolder")}
                   </div>
                 ) : (
-                  filteredEntries.map((entry) => {
+                  filteredEntries.map((entry, entryIndex) => {
                     const isSelected = selectedPathSet.has(entry.path);
+                    const canReplaceEntry = canReplaceTargetFile(entry);
                     return (
                       <ContextMenu key={entry.path}>
                         <ContextMenuTrigger onContextMenu={(event) => event.stopPropagation()}>
                           <div
                             role="option"
                             aria-selected={isSelected}
+                            data-entry-index={entryIndex}
                             draggable={!entry.isDir}
                             onDragStart={(event) => handleDragStart(entry, event)}
                             onDragEnd={endExplorerDrag}
                             onClick={(event) => handleRowClick(entry, event)}
                             onDoubleClick={() => handleActivateEntry(entry)}
                             onContextMenu={() => {
+                              focusedPathRef.current = entry.path;
                               if (!selectedPathSet.has(entry.path)) {
                                 setSelectedPaths([entry.path]);
                                 setAnchorPath(entry.path);
@@ -1574,6 +1936,23 @@ export function WindowsFolderPane({
                                 <span>{t("common.paste")}</span>
                                 <Kbd className="ml-auto">Ctrl+V</Kbd>
                               </ContextMenuItem>
+                              {!entry.isDir && (
+                                <ContextMenuItem
+                                  disabled={!canReplaceEntry}
+                                  title={
+                                    canReplaceEntry && singleClipboardSource
+                                      ? t("mixExplorer.entryList.replaceContentWithSource", {
+                                          sourceName: singleClipboardSource.name,
+                                        })
+                                      : undefined
+                                  }
+                                  onClick={() => handleRequestReplaceFileContent(entry)}
+                                >
+                                  <Replace className="h-3.5 w-3.5 text-amber-400" />
+                                  <span>{t("mixExplorer.entryList.replaceContentWithCopied")}</span>
+                                  <Kbd className="ml-auto">Ctrl+Shift+V</Kbd>
+                                </ContextMenuItem>
+                              )}
                               {!entry.isDir && (
                                 <ContextMenuItem
                                   onClick={() => void handleDuplicateFiles([entry])}
@@ -1730,7 +2109,10 @@ export function WindowsFolderPane({
                 id="windows-pane-rename-input"
                 type="text"
                 value={renameInputValue}
-                onChange={(event) => setRenameInputValue(event.target.value)}
+                onChange={(event) => {
+                  setRenameInputValue(event.target.value);
+                  setRenameBackendError(null);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
@@ -1738,16 +2120,30 @@ export function WindowsFolderPane({
                   } else if (event.key === "Escape") {
                     event.preventDefault();
                     setPendingRenameEntry(null);
+                    setRenameBackendError(null);
                   }
                 }}
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+                className={`w-full rounded border bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:outline-none ${
+                  activeRenameError
+                    ? "border-red-500 focus:border-red-400"
+                    : "border-zinc-700 focus:border-amber-500"
+                }`}
               />
+              {activeRenameError && (
+                <p className="flex items-start gap-1.5 text-[11px] text-red-400" role="alert">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{activeRenameError}</span>
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
               <button
                 type="button"
-                onClick={() => setPendingRenameEntry(null)}
+                onClick={() => {
+                  setPendingRenameEntry(null);
+                  setRenameBackendError(null);
+                }}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
                 {t("common.cancel")}
@@ -1755,7 +2151,11 @@ export function WindowsFolderPane({
               <button
                 type="button"
                 onClick={() => void handleConfirmRename()}
-                disabled={renameInputValue.trim().length === 0}
+                disabled={
+                  renameInputValue.trim().length === 0 ||
+                  renameValidationError !== null ||
+                  isBusyAction
+                }
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 {t("common.rename")}
@@ -1813,6 +2213,64 @@ export function WindowsFolderPane({
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
               >
                 {t("mixExplorer.actions.overwrite")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* replace in-place extension mismatch confirmation modal - component */}
+      {pendingReplace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="windows-pane-replace-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="windows-pane-replace-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                {t("mixExplorer.modals.replaceMismatchTitle")}
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>
+                {t("mixExplorer.modals.replaceFileMismatchDescription", {
+                  sourceName: pendingReplace.sourceName,
+                  sourceExt: pendingReplace.sourceExt,
+                  targetName: pendingReplace.targetEntry.name,
+                  targetExt: pendingReplace.targetExt,
+                })}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingReplace(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingReplace;
+                  setPendingReplace(null);
+                  void commitReplaceFileContent(
+                    pending.targetEntry,
+                    pending.source,
+                    pending.sourceName,
+                  );
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                {t("mixExplorer.actions.replace")}
               </button>
             </div>
           </div>

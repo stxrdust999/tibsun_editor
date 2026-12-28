@@ -15,6 +15,8 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     mixFolder: "MIX / Folder",
     preview: "Preview",
     previewAvailableAria: "Preview available",
+    pinTab: "Pin \"{tab}\" tab (prevents automatic switching)",
+    unpinTab: "Unpin \"{tab}\" tab",
   },
   favorites: {
     title: "Favorites",
@@ -95,6 +97,8 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     listModeLabel: "List",
     gridModeTitle: "Thumbnail Grid Mode",
     gridModeLabel: "Grid",
+    pinPane: "Pin pane (prevents automatic replacement when clicking sidebar items)",
+    unpinPane: "Unpin pane",
   },
   sort: {
     groupAria: "Sort entries",
@@ -124,6 +128,7 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     activate: "Activate",
     enter: "Enter",
     overwrite: "Overwrite",
+    replace: "Replace content",
     add: "Add",
   },
   entryList: {
@@ -139,6 +144,8 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     deleteSelectedFromMix: "Delete {count} selected from .mix",
     copyNames: "Copy names",
     extractSaveAs: "Extract / Save as...",
+    replaceContentWithCopied: "Replace content with copied file",
+    replaceContentWithSource: "Replace content with \"{sourceName}\"",
     renameEllipsis: "Rename...",
     deleteFromMix: "Delete from .mix",
     copyName: "Copy name",
@@ -168,6 +175,7 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
   },
   preview: {
     scaleAuto: "Auto",
+    scaleAutoTitle: "Fit to pane (Ctrl+0)",
     bgTemperate: "Temp",
     bgChecker: "Checker",
     bgBlack: "Black",
@@ -247,6 +255,16 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     overwriteDiskTitle: "Overwrite file(s) in destination folder?",
     overwriteDiskDescription:
       "The following files already exist in the current folder and will be overwritten:",
+    replaceMismatchTitle: "Replace content with different extension?",
+    replaceMismatchDescription:
+      "The copied file \"{sourceName}\" ({sourceExt}) has a different extension than the target entry \"{targetName}\" ({targetExt}) in {archiveName}. Replace content while keeping the entry name?",
+    replaceFileMismatchDescription:
+      "The copied file \"{sourceName}\" ({sourceExt}) has a different extension than the target file \"{targetName}\" ({targetExt}). Replace content while keeping the filename?",
+    replaceNoExt: "no extension",
+    renameValidationCollision: "An entry named \"{name}\" already exists in this location.",
+    renameValidationReservedLmd:
+      "The name \"local mix database.dat\" is reserved by the MIX format.",
+    renameValidationSeparators: "The name cannot contain path separators (/ or \\).",
   },
   dialogs: {
     extractSingleTitle: "Extract {filename}",
@@ -312,5 +330,17 @@ export const mixExplorerEnUs: DeepStringRecord<typeof mixExplorerPtBr> = {
     diskEntryRenameFailed: "Failed to rename \"{name}\": {error}",
     diskFilesDeleted: "{count} file(s) deleted from \"{path}\".",
     diskFilesDeleteFailed: "Failed to delete file(s): {error}",
+    entryContentReplaced:
+      "Content of \"{targetName}\" replaced with \"{sourceName}\" in \"{archiveName}\".",
+    entryContentReplaceFailed:
+      "Failed to replace content of \"{targetName}\" in \"{archiveName}\": {error}",
+    nestedReplaceBlocked:
+      "Cannot replace content directly in nested MIX \"{archiveName}\". Extract and repack it to edit.",
+    openTabReloaded: "Tab \"{name}\" reloaded after in-place MIX replacement.",
+    fileContentReplaced: "Content of \"{targetName}\" replaced with \"{sourceName}\".",
+    fileContentReplaceFailed: "Failed to replace content of \"{targetName}\": {error}",
+    openTabReloadedFromDisk: "Tab \"{name}\" reloaded after in-place file replacement.",
+    bothDualPanesPinned:
+      "Both Dual Explorer panes are pinned. Unpin a pane to open new archives or folders.",
   },
 };

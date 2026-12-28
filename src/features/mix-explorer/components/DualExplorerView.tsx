@@ -9,6 +9,8 @@ import {
   HardDrive,
   Loader2,
   Pencil,
+  Pin,
+  PinOff,
   RefreshCw,
   Search,
   Star,
@@ -32,6 +34,7 @@ import {
   mixInsertFiles,
   mixOpenNested,
   mixRenameEntry,
+  mixReplaceEntryContent,
   openDirectoryDialog,
   openFileDialog,
   saveFileDialog,
@@ -42,12 +45,13 @@ import {
 import { useGameStore } from "../../../stores/useGameStore";
 import {
   type DualPaneId,
+  type ExplorerClipboardPayload,
   type MixBreadcrumbItem,
   useMixStore,
 } from "../../../stores/useMixStore";
 import { usePaletteStore } from "../../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../../stores/useWorkbenchStore";
-import type { MixEntryDto, MixInfoDto } from "../../../types/ipc";
+import type { MixEntryDto, MixInfoDto, ReplaceMixEntrySourceDto } from "../../../types/ipc";
 import {
   type ExplorerSortDirection,
   type ExplorerSortField,
@@ -101,6 +105,92 @@ interface PendingMixRename {
   entry: MixEntryDto;
 }
 
+interface PendingMixReplace {
+  targetArchive: MixInfoDto;
+  targetEntry: MixEntryDto;
+  source: ReplaceMixEntrySourceDto;
+  sourceName: string;
+  sourceExt: string;
+  targetExt: string;
+}
+
+/** Extracts the lowercase file extension (including the leading dot), or `""` when absent. */
+function getLowercaseExtension(filename: string): string {
+  const dotIndex = filename.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === filename.length - 1) return "";
+  return filename.slice(dotIndex).toLowerCase();
+}
+
+/** Resolves a single-item clipboard payload into a `ReplaceMixEntrySourceDto` and display filename. */
+function resolveSingleClipboardSource(
+  clipboard: ExplorerClipboardPayload | null,
+): { source: ReplaceMixEntrySourceDto; name: string } | null {
+  if (!clipboard) return null;
+  if (clipboard.source === "windows-files" && clipboard.files.length === 1)
+    return {
+      source: { kind: "file", path: clipboard.files[0].path },
+      name: clipboard.files[0].name,
+    };
+  if (clipboard.source === "mix" && clipboard.entries.length === 1)
+    return {
+      source: {
+        kind: "mixEntry",
+        sourceMixId: clipboard.mixId,
+        sourceEntryId: clipboard.entries[0].entryId,
+      },
+      name: clipboard.entries[0].name,
+    };
+  return null;
+}
+
+/** Reloads any open studio tab bound to the replaced MIX entry without stealing active focus. */
+async function reloadOpenTabsForMixEntry(
+  targetMixId: number,
+  targetEntryId: number,
+  onReloaded: (tabTitle: string) => void,
+): Promise<void> {
+  const workbench = useWorkbenchStore.getState();
+  const matchingTabs = workbench.tabs.filter(
+    (tab) => tab.mixId === targetMixId && tab.entryId === targetEntryId,
+  );
+  if (matchingTabs.length === 0) return;
+
+  const previousActiveTabId = workbench.activeTabId;
+  const sourceMeta = { mixId: targetMixId, entryId: targetEntryId };
+
+  for (const tab of matchingTabs) {
+    try {
+      if (tab.kind === "shp") {
+        await workbench.closeTab(tab.id);
+        const shpInfo = await shpOpenFromMix(targetMixId, targetEntryId);
+        workbench.openShpTab(shpInfo, sourceMeta);
+        onReloaded(shpInfo.name);
+      } else if (tab.kind === "ini") {
+        await workbench.closeTab(tab.id);
+        const iniInfo = await iniOpenFromMix(targetMixId, targetEntryId);
+        workbench.openIniTab(iniInfo, sourceMeta);
+        onReloaded(iniInfo.name);
+      } else if (tab.kind === "vxl") {
+        await workbench.closeTab(tab.id);
+        const vxlInfo = await vxlOpenFromMix(targetMixId, targetEntryId);
+        workbench.openVxlTab(vxlInfo, sourceMeta);
+        onReloaded(vxlInfo.name);
+      } else if (tab.kind === "tmp") {
+        await workbench.closeTab(tab.id);
+        const tmpInfo = await tmpOpenFromMix(targetMixId, targetEntryId);
+        workbench.openTmpTab(tmpInfo, sourceMeta);
+        onReloaded(tmpInfo.name);
+      }
+    } catch {
+      // Ignore individual tab reload errors when replaced bytes cannot be parsed by that studio.
+    }
+  }
+
+  const currentTabs = useWorkbenchStore.getState().tabs;
+  if (currentTabs.some((tab) => tab.id === previousActiveTabId))
+    useWorkbenchStore.getState().setActiveTab(previousActiveTabId);
+}
+
 type PaneHistoryEntry =
   | {
       mode: "windows";
@@ -141,6 +231,8 @@ interface DualMixPaneProps {
   canGoForward: boolean;
   onGoBack: () => void;
   onGoForward: () => void;
+  isPinned: boolean;
+  onTogglePin: () => void;
   onChangeStack: (updater: (stack: MixBreadcrumbItem[]) => MixBreadcrumbItem[]) => void;
   onSelectRootMix: (mixId: number) => void;
   onOpenMixPath: (mixPath: string) => Promise<void>;
@@ -148,6 +240,7 @@ interface DualMixPaneProps {
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
   onRequestDeleteEntries: (pending: PendingMixDelete) => void;
   onRequestRenameEntry: (pending: PendingMixRename) => void;
+  onRequestReplaceEntryContent: (pending: PendingMixReplace) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
   onCommitCopyFromMix: (
     sourceMixId: number,
@@ -155,6 +248,12 @@ interface DualMixPaneProps {
     targetArchive: MixInfoDto,
   ) => Promise<void>;
   onCommitDuplicateEntries: (targetArchive: MixInfoDto, entryIds: number[]) => Promise<void>;
+  onCommitReplaceEntryContent: (
+    targetArchive: MixInfoDto,
+    targetEntry: MixEntryDto,
+    source: ReplaceMixEntrySourceDto,
+    sourceName: string,
+  ) => Promise<void>;
   isMutatingArchive: boolean;
 }
 
@@ -176,6 +275,8 @@ function DualMixPane({
   canGoForward,
   onGoBack,
   onGoForward,
+  isPinned,
+  onTogglePin,
   onChangeStack,
   onSelectRootMix,
   onOpenMixPath,
@@ -183,9 +284,11 @@ function DualMixPane({
   onRequestOverwrite,
   onRequestDeleteEntries,
   onRequestRenameEntry,
+  onRequestReplaceEntryContent,
   onCommitInsert,
   onCommitCopyFromMix,
   onCommitDuplicateEntries,
+  onCommitReplaceEntryContent,
   isMutatingArchive,
 }: DualMixPaneProps) {
   const { t } = useTranslation();
@@ -194,6 +297,7 @@ function DualMixPane({
   const rootMixIds = useMixStore((state) => state.rootMixIds);
   const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
   const closeMix = useMixStore((state) => state.closeMix);
+  const selectEntry = useMixStore((state) => state.selectEntry);
   const setDualPreviewAsset = useMixStore((state) => state.setDualPreviewAsset);
   const explorerClipboard = useMixStore((state) => state.explorerClipboard);
   const setExplorerClipboard = useMixStore((state) => state.setExplorerClipboard);
@@ -549,6 +653,77 @@ function DualMixPane({
     const allIds = filteredEntries.map((entry) => entry.id);
     setSelectedEntryIds(allIds);
     setAnchorEntryId(allIds[0] ?? null);
+  }
+
+  /** Updates selection, anchor, store focus, and live preview during keyboard navigation. */
+  function handleNavigateSelection(entry: MixEntryDto, extendRange: boolean) {
+    if (!activeArchive) return;
+
+    if (extendRange && anchorEntryId !== null) {
+      const anchorIndex = filteredEntries.findIndex((item) => item.id === anchorEntryId);
+      const targetIndex = filteredEntries.findIndex((item) => item.id === entry.id);
+      if (anchorIndex >= 0 && targetIndex >= 0) {
+        const start = Math.min(anchorIndex, targetIndex);
+        const end = Math.max(anchorIndex, targetIndex);
+        setSelectedEntryIds(filteredEntries.slice(start, end + 1).map((item) => item.id));
+        selectEntry(activeArchive.mixId, entry.id);
+        return;
+      }
+    }
+
+    setSelectedEntryIds([entry.id]);
+    setAnchorEntryId(entry.id);
+    selectEntry(activeArchive.mixId, entry.id);
+    if (entry.kind === "shp" || entry.kind === "vxl")
+      setDualPreviewAsset({
+        source: "mix",
+        kind: entry.kind,
+        mixId: activeArchive.mixId,
+        entryId: entry.id,
+        name: getEntryDisplayName(entry),
+        size: entry.size,
+      });
+    else setDualPreviewAsset(null);
+  }
+
+  const singleClipboardSource = useMemo(
+    () => resolveSingleClipboardSource(explorerClipboard),
+    [explorerClipboard],
+  );
+
+  /** Validates editability and extension parity before replacing a MIX entry's content in place. */
+  function handleReplaceEntryContent(entry: MixEntryDto) {
+    if (!activeArchive || !singleClipboardSource) return;
+    if (activeArchive.path === null) {
+      addLog(
+        "warning",
+        "MIX",
+        t("mixExplorer.logs.nestedReplaceBlocked", { archiveName: activeArchive.name }),
+      );
+      return;
+    }
+
+    const sourceExt = getLowercaseExtension(singleClipboardSource.name);
+    const targetExt = getLowercaseExtension(getEntryDisplayName(entry));
+
+    if (sourceExt !== targetExt) {
+      onRequestReplaceEntryContent({
+        targetArchive: activeArchive,
+        targetEntry: entry,
+        source: singleClipboardSource.source,
+        sourceName: singleClipboardSource.name,
+        sourceExt: sourceExt || t("mixExplorer.modals.replaceNoExt"),
+        targetExt: targetExt || t("mixExplorer.modals.replaceNoExt"),
+      });
+      return;
+    }
+
+    void onCommitReplaceEntryContent(
+      activeArchive,
+      entry,
+      singleClipboardSource.source,
+      singleClipboardSource.name,
+    );
   }
 
   /** Prompts for a destination file path and extracts a single MIX entry to disk. */
@@ -1012,6 +1187,30 @@ function DualMixPane({
               }`}
             />
           </button>
+
+          {/* pin pane toggle - action */}
+          <button
+            type="button"
+            onClick={onTogglePin}
+            aria-pressed={isPinned}
+            title={
+              isPinned
+                ? t("mixExplorer.toolbar.unpinPane")
+                : t("mixExplorer.toolbar.pinPane")
+            }
+            aria-label={
+              isPinned
+                ? t("mixExplorer.toolbar.unpinPane")
+                : t("mixExplorer.toolbar.pinPane")
+            }
+            className={`rounded p-1 transition-colors ${
+              isPinned
+                ? "bg-amber-500/20 text-amber-400 hover:bg-amber-500/30"
+                : "border-0 bg-transparent text-zinc-400 hover:bg-zinc-800/80 hover:text-amber-300"
+            }`}
+          >
+            {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+          </button>
         </div>
 
         {/* quick open mix switcher - field */}
@@ -1150,8 +1349,11 @@ function DualMixPane({
           parentArchiveName={parentNavigationLabel}
           canDeleteEntries={activeArchive.path !== null}
           canPaste={explorerClipboard !== null && activeArchive.path !== null}
+          canReplaceInPlace={activeArchive.path !== null && singleClipboardSource !== null}
+          replaceSourceName={singleClipboardSource?.name ?? null}
           onNavigateUp={handleNavigateUp}
           onRowClick={handleRowClick}
+          onNavigateSelection={handleNavigateSelection}
           onContextMenuEntry={handleContextMenuEntry}
           onSelectAll={handleSelectAll}
           onActivateEntry={handleActivateEntry}
@@ -1160,6 +1362,7 @@ function DualMixPane({
           onDeleteEntries={handleRequestDeleteEntries}
           onCopyEntries={handleCopyEntries}
           onPaste={() => void handlePaste()}
+          onReplaceEntryContent={handleReplaceEntryContent}
           onDuplicateEntries={(batch) => void handleDuplicateEntries(batch)}
           onRenameEntry={handleRequestRenameEntry}
         />
@@ -1205,6 +1408,7 @@ interface ExplorerPaneContainerProps {
   onRequestOverwrite: (pending: PendingMixOverwrite) => void;
   onRequestDeleteEntries: (pending: PendingMixDelete) => void;
   onRequestRenameEntry: (pending: PendingMixRename) => void;
+  onRequestReplaceEntryContent: (pending: PendingMixReplace) => void;
   onCommitInsert: (targetArchive: MixInfoDto, files: WindowsDraggedFile[]) => Promise<void>;
   onCommitCopyFromMix: (
     sourceMixId: number,
@@ -1212,6 +1416,12 @@ interface ExplorerPaneContainerProps {
     targetArchive: MixInfoDto,
   ) => Promise<void>;
   onCommitDuplicateEntries: (targetArchive: MixInfoDto, entryIds: number[]) => Promise<void>;
+  onCommitReplaceEntryContent: (
+    targetArchive: MixInfoDto,
+    targetEntry: MixEntryDto,
+    source: ReplaceMixEntrySourceDto,
+    sourceName: string,
+  ) => Promise<void>;
   isMutatingArchive: boolean;
 }
 
@@ -1227,9 +1437,11 @@ function ExplorerPaneContainer({
   onRequestOverwrite,
   onRequestDeleteEntries,
   onRequestRenameEntry,
+  onRequestReplaceEntryContent,
   onCommitInsert,
   onCommitCopyFromMix,
   onCommitDuplicateEntries,
+  onCommitReplaceEntryContent,
   isMutatingArchive,
 }: ExplorerPaneContainerProps) {
   const { t } = useTranslation();
@@ -1240,6 +1452,8 @@ function ExplorerPaneContainer({
   const assignMixToPane = useMixStore((state) => state.assignMixToPane);
   const paneAssignment = useMixStore((state) => state.dualPaneAssignments[paneId]);
   const paneFolderAssignment = useMixStore((state) => state.dualPaneFolderAssignments[paneId]);
+  const isPinned = useMixStore((state) => state.pinnedDualPanes[paneId]);
+  const toggleDualPanePin = useMixStore((state) => state.toggleDualPanePin);
   const activeFilters = useMixStore((state) => state.dualPaneFilters[paneId]);
   const toggleDualPaneFilter = useMixStore((state) => state.toggleDualPaneFilter);
   const paneSort = useMixStore((state) => state.dualPaneSorts[paneId]);
@@ -1565,6 +1779,8 @@ function ExplorerPaneContainer({
             canGoForward={canGoForward}
             onGoBack={handleGoBack}
             onGoForward={handleGoForward}
+            isPinned={isPinned}
+            onTogglePin={() => toggleDualPanePin(paneId)}
           />
         ) : (
           <DualMixPane
@@ -1579,6 +1795,8 @@ function ExplorerPaneContainer({
             canGoForward={canGoForward}
             onGoBack={handleGoBack}
             onGoForward={handleGoForward}
+            isPinned={isPinned}
+            onTogglePin={() => toggleDualPanePin(paneId)}
             onChangeStack={handleChangeStack}
             onSelectRootMix={handleSelectRootMix}
             onOpenMixPath={handleOpenMixInPane}
@@ -1586,9 +1804,11 @@ function ExplorerPaneContainer({
             onRequestOverwrite={onRequestOverwrite}
             onRequestDeleteEntries={onRequestDeleteEntries}
             onRequestRenameEntry={onRequestRenameEntry}
+            onRequestReplaceEntryContent={onRequestReplaceEntryContent}
             onCommitInsert={onCommitInsert}
             onCommitCopyFromMix={onCommitCopyFromMix}
             onCommitDuplicateEntries={onCommitDuplicateEntries}
+            onCommitReplaceEntryContent={onCommitReplaceEntryContent}
             isMutatingArchive={isMutatingArchive}
           />
         )}
@@ -1608,12 +1828,15 @@ export function DualExplorerView() {
   const { t } = useTranslation();
   const gameDir = useGameStore((state) => state.gameDir);
   const refreshMixFromDto = useMixStore((state) => state.refreshMixFromDto);
+  const bumpDualPreviewRevision = useMixStore((state) => state.bumpDualPreviewRevision);
   const addLog = useWorkbenchStore((state) => state.addLog);
 
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingMixOverwrite | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingMixDelete | null>(null);
   const [pendingRename, setPendingRename] = useState<PendingMixRename | null>(null);
+  const [pendingReplace, setPendingReplace] = useState<PendingMixReplace | null>(null);
   const [renameInputValue, setRenameInputValue] = useState("");
+  const [renameBackendError, setRenameBackendError] = useState<string | null>(null);
   const [isMutatingArchive, setIsMutatingArchive] = useState(false);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1633,7 +1856,33 @@ export function DualExplorerView() {
   function handleRequestRenameEntry(pending: PendingMixRename) {
     setPendingRename(pending);
     setRenameInputValue(getSuggestedExtractFilename(pending.entry));
+    setRenameBackendError(null);
   }
+
+  /** Real-time inline validation for MIX entry rename collisions, reserved names, and separators. */
+  const renameValidationError = useMemo(() => {
+    if (!pendingRename) return null;
+    const trimmed = renameInputValue.trim();
+    if (trimmed.length === 0) return null;
+    if (trimmed.includes("/") || trimmed.includes("\\"))
+      return t("mixExplorer.modals.renameValidationSeparators");
+    if (trimmed.toLowerCase() === "local mix database.dat")
+      return t("mixExplorer.modals.renameValidationReservedLmd");
+
+    const collidingEntry = pendingRename.targetArchive.entries.find(
+      (candidate) =>
+        candidate.id !== pendingRename.entry.id &&
+        candidate.name !== null &&
+        candidate.name.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (collidingEntry)
+      return t("mixExplorer.modals.renameValidationCollision", {
+        name: collidingEntry.name ?? trimmed,
+      });
+    return null;
+  }, [pendingRename, renameInputValue, t]);
+
+  const activeRenameError = renameValidationError ?? renameBackendError;
 
   /** Executes atomic `mix_insert_files` and refreshes the shared MIX store state. */
   async function handleCommitInsert(targetArchive: MixInfoDto, files: WindowsDraggedFile[]) {
@@ -1796,18 +2045,26 @@ export function DualExplorerView() {
     }
   }
 
-  /** Executes atomic `mix_rename_entry` and refreshes the shared MIX store state. */
+  /** Executes atomic `mix_rename_entry`, keeping the modal open with inline error on failure. */
   async function handleCommitRenameEntry(
     targetArchive: MixInfoDto,
     entry: MixEntryDto,
     newName: string,
   ) {
     const trimmedName = newName.trim();
-    if (trimmedName.length === 0) return;
+    if (trimmedName.length === 0 || renameValidationError !== null || isMutatingArchive) return;
+
+    if (trimmedName === getEntryDisplayName(entry)) {
+      setPendingRename(null);
+      setRenameBackendError(null);
+      return;
+    }
 
     setIsMutatingArchive(true);
+    setRenameBackendError(null);
     try {
       const updatedArchive = await mixRenameEntry(targetArchive.mixId, entry.id, trimmedName);
+      setPendingRename(null);
       evictMixThumbnails(targetArchive.mixId);
       refreshMixFromDto(updatedArchive);
       addLog(
@@ -1826,10 +2083,63 @@ export function DualExplorerView() {
           t("mixExplorer.logs.reencryptedWarning", { archiveName: updatedArchive.name }),
         );
     } catch (error) {
+      const errorText = String(error);
+      setRenameBackendError(errorText);
       addLog(
         "error",
         "MIX",
         t("mixExplorer.logs.entryRenameFailed", {
+          archiveName: targetArchive.name,
+          error: errorText,
+        }),
+      );
+    } finally {
+      setIsMutatingArchive(false);
+    }
+  }
+
+  /** Executes atomic `mix_replace_entry_content`, refreshes caches/preview, and reloads open tabs. */
+  async function handleCommitReplaceEntryContent(
+    targetArchive: MixInfoDto,
+    targetEntry: MixEntryDto,
+    source: ReplaceMixEntrySourceDto,
+    sourceName: string,
+  ) {
+    const targetName = getEntryDisplayName(targetEntry);
+    setIsMutatingArchive(true);
+    try {
+      const updatedArchive = await mixReplaceEntryContent(
+        targetArchive.mixId,
+        targetEntry.id,
+        source,
+      );
+      evictMixThumbnails(targetArchive.mixId);
+      refreshMixFromDto(updatedArchive);
+      bumpDualPreviewRevision();
+      addLog(
+        "success",
+        "MIX",
+        t("mixExplorer.logs.entryContentReplaced", {
+          targetName,
+          sourceName,
+          archiveName: updatedArchive.name,
+        }),
+      );
+      if (targetArchive.isEncrypted)
+        addLog(
+          "warning",
+          "MIX",
+          t("mixExplorer.logs.reencryptedWarning", { archiveName: updatedArchive.name }),
+        );
+      await reloadOpenTabsForMixEntry(targetArchive.mixId, targetEntry.id, (reloadedName) => {
+        addLog("info", "MIX", t("mixExplorer.logs.openTabReloaded", { name: reloadedName }));
+      });
+    } catch (error) {
+      addLog(
+        "error",
+        "MIX",
+        t("mixExplorer.logs.entryContentReplaceFailed", {
+          targetName,
           archiveName: targetArchive.name,
           error: String(error),
         }),
@@ -1852,9 +2162,11 @@ export function DualExplorerView() {
             onRequestOverwrite={setPendingOverwrite}
             onRequestDeleteEntries={setPendingDelete}
             onRequestRenameEntry={handleRequestRenameEntry}
+            onRequestReplaceEntryContent={setPendingReplace}
             onCommitInsert={handleCommitInsert}
             onCommitCopyFromMix={handleCommitCopyFromMix}
             onCommitDuplicateEntries={handleCommitDuplicateEntries}
+            onCommitReplaceEntryContent={handleCommitReplaceEntryContent}
             isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
@@ -1871,9 +2183,11 @@ export function DualExplorerView() {
             onRequestOverwrite={setPendingOverwrite}
             onRequestDeleteEntries={setPendingDelete}
             onRequestRenameEntry={handleRequestRenameEntry}
+            onRequestReplaceEntryContent={setPendingReplace}
             onCommitInsert={handleCommitInsert}
             onCommitCopyFromMix={handleCommitCopyFromMix}
             onCommitDuplicateEntries={handleCommitDuplicateEntries}
+            onCommitReplaceEntryContent={handleCommitReplaceEntryContent}
             isMutatingArchive={isMutatingArchive}
           />
         </ResizablePanel>
@@ -2036,47 +2350,126 @@ export function DualExplorerView() {
                 id="dual-explorer-rename-input"
                 type="text"
                 value={renameInputValue}
-                onChange={(event) => setRenameInputValue(event.target.value)}
+                onChange={(event) => {
+                  setRenameInputValue(event.target.value);
+                  setRenameBackendError(null);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    const trimmed = renameInputValue.trim();
-                    if (trimmed.length === 0) return;
-                    const pending = pendingRename;
-                    setPendingRename(null);
-                    if (trimmed !== getEntryDisplayName(pending.entry))
-                      void handleCommitRenameEntry(pending.targetArchive, pending.entry, trimmed);
+                    void handleCommitRenameEntry(
+                      pendingRename.targetArchive,
+                      pendingRename.entry,
+                      renameInputValue,
+                    );
                   } else if (event.key === "Escape") {
                     event.preventDefault();
                     setPendingRename(null);
+                    setRenameBackendError(null);
                   }
                 }}
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+                className={`w-full rounded border bg-zinc-950 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:outline-none ${
+                  activeRenameError
+                    ? "border-red-500 focus:border-red-400"
+                    : "border-zinc-700 focus:border-amber-500"
+                }`}
               />
+              {activeRenameError && (
+                <p className="flex items-start gap-1.5 text-[11px] text-red-400" role="alert">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{activeRenameError}</span>
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
               <button
                 type="button"
-                onClick={() => setPendingRename(null)}
+                onClick={() => {
+                  setPendingRename(null);
+                  setRenameBackendError(null);
+                }}
                 className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="button"
-                disabled={renameInputValue.trim().length === 0}
-                onClick={() => {
-                  const trimmed = renameInputValue.trim();
-                  if (trimmed.length === 0) return;
-                  const pending = pendingRename;
-                  setPendingRename(null);
-                  if (trimmed !== getEntryDisplayName(pending.entry))
-                    void handleCommitRenameEntry(pending.targetArchive, pending.entry, trimmed);
-                }}
+                disabled={
+                  renameInputValue.trim().length === 0 ||
+                  renameValidationError !== null ||
+                  isMutatingArchive
+                }
+                onClick={() =>
+                  void handleCommitRenameEntry(
+                    pendingRename.targetArchive,
+                    pendingRename.entry,
+                    renameInputValue,
+                  )
+                }
                 className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
               >
                 {t("common.rename")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* replace in-place extension mismatch confirmation modal - component */}
+      {pendingReplace && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dual-explorer-replace-title"
+        >
+          <div className="w-full max-w-md rounded-lg border border-zinc-800 bg-zinc-900 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+              <h2
+                id="dual-explorer-replace-title"
+                className="text-sm font-semibold text-zinc-100"
+              >
+                {t("mixExplorer.modals.replaceMismatchTitle")}
+              </h2>
+            </div>
+
+            <div className="space-y-2 px-4 py-3 text-xs text-zinc-300">
+              <p>
+                {t("mixExplorer.modals.replaceMismatchDescription", {
+                  sourceName: pendingReplace.sourceName,
+                  sourceExt: pendingReplace.sourceExt,
+                  targetName: getEntryDisplayName(pendingReplace.targetEntry),
+                  targetExt: pendingReplace.targetExt,
+                  archiveName: pendingReplace.targetArchive.name,
+                })}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setPendingReplace(null)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const pending = pendingReplace;
+                  setPendingReplace(null);
+                  void handleCommitReplaceEntryContent(
+                    pending.targetArchive,
+                    pending.targetEntry,
+                    pending.source,
+                    pending.sourceName,
+                  );
+                }}
+                className="rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                {t("mixExplorer.actions.replace")}
               </button>
             </div>
           </div>

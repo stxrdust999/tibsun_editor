@@ -12,6 +12,8 @@ export const mixExplorerPtBr = {
     mixFolder: "MIX / Pasta",
     preview: "Preview",
     previewAvailableAria: "Preview disponível",
+    pinTab: "Fixar aba \"{tab}\" (impede troca automática)",
+    unpinTab: "Desafixar aba \"{tab}\"",
   },
   favorites: {
     title: "Favoritos",
@@ -92,6 +94,8 @@ export const mixExplorerPtBr = {
     listModeLabel: "Lista",
     gridModeTitle: "Modo Grid de Thumbnails",
     gridModeLabel: "Grid",
+    pinPane: "Fixar painel (impede substituição automática ao clicar na barra lateral)",
+    unpinPane: "Desafixar painel",
   },
   sort: {
     groupAria: "Ordenar entradas",
@@ -121,6 +125,7 @@ export const mixExplorerPtBr = {
     activate: "Ativar",
     enter: "Entrar",
     overwrite: "Substituir",
+    replace: "Substituir conteúdo",
     add: "Adicionar",
   },
   entryList: {
@@ -136,6 +141,8 @@ export const mixExplorerPtBr = {
     deleteSelectedFromMix: "Excluir {count} selecionado(s) do .mix",
     copyNames: "Copiar nomes",
     extractSaveAs: "Extrair / Salvar como...",
+    replaceContentWithCopied: "Substituir conteúdo com arquivo copiado",
+    replaceContentWithSource: "Substituir conteúdo com \"{sourceName}\"",
     renameEllipsis: "Renomear...",
     deleteFromMix: "Excluir do .mix",
     copyName: "Copiar nome",
@@ -165,6 +172,7 @@ export const mixExplorerPtBr = {
   },
   preview: {
     scaleAuto: "Auto",
+    scaleAutoTitle: "Ajustar ao painel (Ctrl+0)",
     bgTemperate: "Temp",
     bgChecker: "Xadrez",
     bgBlack: "Preto",
@@ -245,6 +253,16 @@ export const mixExplorerPtBr = {
     overwriteDiskTitle: "Substituir arquivo(s) na pasta destino?",
     overwriteDiskDescription:
       "Os seguintes arquivos já existem na pasta atual e serão sobrescritos:",
+    replaceMismatchTitle: "Substituir conteúdo com extensão diferente?",
+    replaceMismatchDescription:
+      "O arquivo copiado \"{sourceName}\" ({sourceExt}) tem extensão diferente da entrada alvo \"{targetName}\" ({targetExt}) em {archiveName}. Deseja substituir o conteúdo mantendo o nome da entrada?",
+    replaceFileMismatchDescription:
+      "O arquivo copiado \"{sourceName}\" ({sourceExt}) tem extensão diferente do arquivo alvo \"{targetName}\" ({targetExt}). Deseja substituir o conteúdo mantendo o nome do arquivo?",
+    replaceNoExt: "sem extensão",
+    renameValidationCollision: "Já existe uma entrada chamada \"{name}\" neste local.",
+    renameValidationReservedLmd:
+      "O nome \"local mix database.dat\" é reservado pelo formato MIX.",
+    renameValidationSeparators: "O nome não pode conter separadores de caminho (/ ou \\).",
   },
   dialogs: {
     extractSingleTitle: "Extrair {filename}",
@@ -313,5 +331,17 @@ export const mixExplorerPtBr = {
     diskEntryRenameFailed: "Falha ao renomear \"{name}\": {error}",
     diskFilesDeleted: "{count} arquivo(s) excluído(s) de \"{path}\".",
     diskFilesDeleteFailed: "Falha ao excluir arquivo(s): {error}",
+    entryContentReplaced:
+      "Conteúdo de \"{targetName}\" substituído por \"{sourceName}\" em \"{archiveName}\".",
+    entryContentReplaceFailed:
+      "Falha ao substituir conteúdo de \"{targetName}\" em \"{archiveName}\": {error}",
+    nestedReplaceBlocked:
+      "Não é possível substituir conteúdo diretamente no MIX aninhado \"{archiveName}\". Extraia-o e reempacote para editar.",
+    openTabReloaded: "Aba \"{name}\" recarregada após substituição no MIX.",
+    fileContentReplaced: "Conteúdo de \"{targetName}\" substituído por \"{sourceName}\".",
+    fileContentReplaceFailed: "Falha ao substituir conteúdo de \"{targetName}\": {error}",
+    openTabReloadedFromDisk: "Aba \"{name}\" recarregada após substituição de conteúdo em disco.",
+    bothDualPanesPinned:
+      "Ambos os painéis do Dual Explorer estão fixados. Desafixe um painel para abrir novos arquivos ou pastas.",
   },
 } as const;
