@@ -1,0 +1,12 @@
+{
+  "i18n-and-typecheck-guard": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/check-i18n.mjs",
+        "timeout": 45
+      }
+    ]
+  }
+}
