@@ -69,6 +69,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   );
   const registerTabSaveHandler = useWorkbenchStore((state) => state.registerTabSaveHandler);
   const unregisterTabSaveHandler = useWorkbenchStore((state) => state.unregisterTabSaveHandler);
+  const setLastShpStudioZoom = useWorkbenchStore((state) => state.setLastShpStudioZoom);
   const modifiedShpNames = useWorkbenchStore((state) => {
     const candidate = (state as { modifiedShpNames?: readonly string[] }).modifiedShpNames;
     return candidate ?? EMPTY_MODIFIED_SHP_NAMES;
@@ -77,7 +78,10 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
   const [activeTool, setActiveTool] = useState<DrawingTool>('pencil');
   const [primaryColorIndex, setPrimaryColorIndex] = useState(16);
   const [secondaryColorIndex, setSecondaryColorIndex] = useState(0);
-  const [zoom, setZoom] = useState(() => useSettingsStore.getState().defaultShpZoom);
+  const [zoom, setZoom] = useState(
+    () =>
+      useWorkbenchStore.getState().lastShpStudioZoom ?? useSettingsStore.getState().defaultShpZoom,
+  );
   const [showGrid, setShowGrid] = useState(() => useSettingsStore.getState().defaultShpGridVisible);
   const [onionSkin, setOnionSkin] = useState(false);
   const [showPairedShadow, setShowPairedShadow] = useState(true);
@@ -166,11 +170,27 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
     return () => window.clearInterval(timerId);
   }, [activeFrameIndex, fps, isPlaying, setActiveFrameIndex, shpInfo]);
 
-  /** Registers editor keyboard shortcuts (Ctrl+Z/Y/S, tool hotkeys, frame stepping). */
+  /** Persists the active zoom level in the session store so newly opened SHP tabs inherit it. */
+  useEffect(() => {
+    setLastShpStudioZoom(zoom);
+  }, [setLastShpStudioZoom, zoom]);
+
+  /** Registers editor keyboard shortcuts (Ctrl+Z/Y/S/0, tool hotkeys, frame stepping). */
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (useWorkbenchStore.getState().activeTabId !== `shp-${shpId}`) return;
+
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        (event.key === '0' || event.code === 'Digit0' || event.code === 'Numpad0')
+      ) {
+        event.preventDefault();
+        setZoom(useSettingsStore.getState().defaultShpZoom);
         return;
       }
 
@@ -212,7 +232,7 @@ export function ShpStudio({ shpId }: ShpStudioProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeFrameIndex, handleRequestSave, handleRequestSaveAs, redo, setActiveFrameIndex, shpInfo, undo]);
+  }, [activeFrameIndex, handleRequestSave, handleRequestSaveAs, redo, setActiveFrameIndex, shpId, shpInfo, undo]);
 
   const handleLivePixelsChange = useCallback((liveBuffer: Uint8Array): void => {
     setLivePreviewPixels(liveBuffer);

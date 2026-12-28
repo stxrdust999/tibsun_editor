@@ -252,6 +252,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
   /** Registers `Ctrl+Shift+S` (Save As) and fallback `Ctrl+S` shortcuts outside CodeMirror. */
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (useWorkbenchStore.getState().activeTabId !== `ini-${iniId}`) return;
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
       if (event.shiftKey) {
         event.preventDefault();
@@ -266,7 +267,7 @@ export function IniEditor({ iniId }: IniEditorProps) {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleSave]);
+  }, [handleSave, iniId]);
 
   /**
    * Opens a SHP sprite (or fallback VXL voxel model when `Voxel=yes` / SHP missing)

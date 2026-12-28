@@ -1,5 +1,12 @@
-import { useState } from "react";
-import { Box, Columns2, FileCode2, FileImage, Home, Map, Package, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Box, Columns2, FileCode2, FileImage, Home, Map, Package, Plus, X } from "lucide-react";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { ShpFamilyAlertModal } from "../../features/shp-studio/components/ShpFamilyAlertModal";
 import { findUnmodifiedShpFamilySiblings } from "../../features/shp-studio/utils/shpFamilyGuard";
 import { useTranslation } from "../../i18n";
@@ -33,7 +40,12 @@ export function TabBar() {
 
   const tabs = useWorkbenchStore((state) => state.tabs);
   const activeTabId = useWorkbenchStore((state) => state.activeTabId);
+  const pendingCloseTabRequestId = useWorkbenchStore((state) => state.pendingCloseTabRequestId);
   const setActiveTab = useWorkbenchStore((state) => state.setActiveTab);
+  const openEmptyTab = useWorkbenchStore((state) => state.openEmptyTab);
+  const clearPendingCloseTabRequest = useWorkbenchStore(
+    (state) => state.clearPendingCloseTabRequest,
+  );
   const saveTabById = useWorkbenchStore((state) => state.saveTabById);
   const closeTab = useWorkbenchStore((state) => state.closeTab);
 
@@ -42,52 +54,68 @@ export function TabBar() {
   const [isSavingTab, setIsSavingTab] = useState(false);
 
   /** Runs the SHP animation-family guard (when applicable) and closes the target tab. */
-  const proceedToCloseTab = async (tab: TabItem) => {
-    if (tab.kind === "shp" && tab.shpId !== undefined) {
-      const storeState = useWorkbenchStore.getState();
-      const shpDocument = storeState.shpDocuments[tab.shpId];
-      const fileName = shpDocument?.name ?? tab.title;
-      const lowerName = fileName.toLowerCase();
-      const wasModified =
-        tab.dirty ||
-        storeState.modifiedShpNames.some(
-          (trackedName) => trackedName.toLowerCase() === lowerName,
-        );
+  const proceedToCloseTab = useCallback(
+    async (tab: TabItem) => {
+      if (tab.kind === "shp" && tab.shpId !== undefined) {
+        const storeState = useWorkbenchStore.getState();
+        const shpDocument = storeState.shpDocuments[tab.shpId];
+        const fileName = shpDocument?.name ?? tab.title;
+        const lowerName = fileName.toLowerCase();
+        const wasModified =
+          tab.dirty ||
+          storeState.modifiedShpNames.some(
+            (trackedName) => trackedName.toLowerCase() === lowerName,
+          );
 
-      if (wasModified) {
-        try {
-          const unmodifiedSiblings = await findUnmodifiedShpFamilySiblings({
-            name: fileName,
-            path: shpDocument?.path ?? null,
-            mixId: tab.mixId,
-            modifiedShpNames: storeState.modifiedShpNames,
-          });
-          if (unmodifiedSiblings.length > 0) {
-            setPendingCloseAlert({
-              tabId: tab.id,
-              fileName,
-              unmodifiedSiblings,
+        if (wasModified) {
+          try {
+            const unmodifiedSiblings = await findUnmodifiedShpFamilySiblings({
+              name: fileName,
+              path: shpDocument?.path ?? null,
+              mixId: tab.mixId,
+              modifiedShpNames: storeState.modifiedShpNames,
             });
-            return;
+            if (unmodifiedSiblings.length > 0) {
+              setPendingCloseAlert({
+                tabId: tab.id,
+                fileName,
+                unmodifiedSiblings,
+              });
+              return;
+            }
+          } catch {
+            // Falls through to closing the tab if sibling lookup fails unexpectedly.
           }
-        } catch {
-          // Falls through to closing the tab if sibling lookup fails unexpectedly.
         }
       }
-    }
 
-    await closeTab(tab.id);
-  };
+      await closeTab(tab.id);
+    },
+    [closeTab],
+  );
 
   /** Prompts before closing dirty tabs, otherwise delegates directly to SHP guard and close. */
-  const handleRequestCloseTab = async (tab: TabItem) => {
-    if (tab.dirty) {
-      setPendingUnsavedTab(tab);
-      return;
-    }
+  const handleRequestCloseTab = useCallback(
+    async (tab: TabItem) => {
+      if (tab.dirty) {
+        setPendingUnsavedTab(tab);
+        return;
+      }
 
-    await proceedToCloseTab(tab);
-  };
+      await proceedToCloseTab(tab);
+    },
+    [proceedToCloseTab],
+  );
+
+  /** Handles keyboard-triggered tab close requests (`Ctrl+W`) through the same confirmation modals. */
+  useEffect(() => {
+    if (!pendingCloseTabRequestId) return;
+    const targetTab = useWorkbenchStore
+      .getState()
+      .tabs.find((tab) => tab.id === pendingCloseTabRequestId);
+    clearPendingCloseTabRequest();
+    if (targetTab) void handleRequestCloseTab(targetTab);
+  }, [clearPendingCloseTabRequest, handleRequestCloseTab, pendingCloseTabRequestId]);
 
   /** Activates the pending tab if needed, invokes its save handler, and closes only on success. */
   const handleSaveAndClosePendingTab = async () => {
@@ -201,6 +229,28 @@ export function TabBar() {
               </div>
             );
           })}
+
+          {/* new empty tab button - action */}
+          <TooltipProvider delay={200}>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={t("workbench.tabs.newTabAria")}
+                    onClick={openEmptyTab}
+                    className="flex h-full w-9 shrink-0 items-center justify-center text-zinc-400 transition-colors hover:bg-zinc-900/70 hover:text-zinc-100"
+                  />
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                <span>{t("workbench.tabs.newTabTooltip")}</span>
+                <Kbd>Ctrl+T</Kbd>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </header>
 

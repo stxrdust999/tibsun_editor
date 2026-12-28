@@ -5,6 +5,8 @@ export const workbenchPtBr = {
     modProject: "Projeto de Mod",
     unsavedChangesTooltip: "Alterações não salvas",
     closeTabAria: "Fechar aba {title}",
+    newTabAria: "Nova aba vazia",
+    newTabTooltip: "Nova aba vazia",
     unsavedTitle: "Salvar alterações antes de fechar?",
     unsavedDescription:
       "A aba abaixo possui alterações não salvas que serão perdidas se você não salvá-las.",
@@ -26,6 +28,9 @@ export const workbenchPtBr = {
     closeIniWarning: "Não foi possível liberar o INI #{id}: {error}",
     closeVxlWarning: "Não foi possível liberar o VXL #{id}: {error}",
     closeTmpWarning: "Não foi possível liberar o TMP #{id}: {error}",
+    reopenTabUnavailable:
+      'Não é possível reabrir "{title}" porque o arquivo não foi salvo em disco ou MIX.',
+    reopenTabFailed: 'Não foi possível reabrir "{title}": {error}',
   },
   breadcrumb: {
     backTo: "Voltar para {name}",

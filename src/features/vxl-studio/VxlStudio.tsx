@@ -485,6 +485,8 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
   /** Registers Voxel Studio keyboard shortcuts (A/X/P/I tools, Ctrl+Z/Y history, Ctrl+S save). */
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
+      if (useWorkbenchStore.getState().activeTabId !== `vxl-${vxlId}`) return;
+
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -524,7 +526,7 @@ export function VxlStudio({ vxlId }: VxlStudioProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleRedo, handleSave, handleUndo]);
+  }, [handleRedo, handleSave, handleUndo, vxlId]);
 
   if (!vxlInfo) {
     return (

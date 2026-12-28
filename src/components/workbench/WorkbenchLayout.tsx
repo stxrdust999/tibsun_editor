@@ -19,6 +19,7 @@ import { useGameStore } from "../../stores/useGameStore";
 import { useModProjectStore } from "../../stores/useModProjectStore";
 import { usePaletteStore } from "../../stores/usePaletteStore";
 import { useWorkbenchStore } from "../../stores/useWorkbenchStore";
+import type { TabItem } from "../../types/ipc";
 import { ActivityBar } from "./ActivityBar";
 import { BottomPanel } from "./BottomPanel";
 import { QuickOpenModal } from "./QuickOpenModal";
@@ -56,6 +57,9 @@ export function WorkbenchLayout() {
   const toggleSidebar = useWorkbenchStore((state) => state.toggleSidebar);
   const toggleBottomPanel = useWorkbenchStore((state) => state.toggleBottomPanel);
   const setQuickOpenVisible = useWorkbenchStore((state) => state.setQuickOpenVisible);
+  const openEmptyTab = useWorkbenchStore((state) => state.openEmptyTab);
+  const reopenLastClosedTab = useWorkbenchStore((state) => state.reopenLastClosedTab);
+  const requestCloseTab = useWorkbenchStore((state) => state.requestCloseTab);
 
   const loadDefaultPalettes = usePaletteStore((state) => state.loadDefaultPalettes);
   const detectInstalls = useGameStore((state) => state.detectInstalls);
@@ -122,7 +126,7 @@ export function WorkbenchLayout() {
     };
   }, []);
 
-  /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`, `Ctrl+,`). */
+  /** Registers global IDE keyboard shortcuts (`Ctrl+P`, `Ctrl+B`, `Ctrl+J`, `Ctrl+,`, `Ctrl+W`, `Ctrl+T`, `Ctrl+Shift+T`). */
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
@@ -134,6 +138,24 @@ export function WorkbenchLayout() {
       }
 
       const lowerKey = event.key.toLowerCase();
+      if (lowerKey === "w" && !event.shiftKey) {
+        event.preventDefault();
+        requestCloseTab(useWorkbenchStore.getState().activeTabId);
+        return;
+      }
+
+      if (lowerKey === "t" && event.shiftKey) {
+        event.preventDefault();
+        void reopenLastClosedTab();
+        return;
+      }
+
+      if (lowerKey === "t" && !event.shiftKey) {
+        event.preventDefault();
+        openEmptyTab();
+        return;
+      }
+
       if (lowerKey === "p") {
         event.preventDefault();
         setQuickOpenVisible(true);
@@ -154,7 +176,14 @@ export function WorkbenchLayout() {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [setQuickOpenVisible, toggleSidebar, toggleBottomPanel]);
+  }, [
+    openEmptyTab,
+    reopenLastClosedTab,
+    requestCloseTab,
+    setQuickOpenVisible,
+    toggleBottomPanel,
+    toggleSidebar,
+  ]);
 
   /** Tracks horizontal pointer movement while dragging the sidebar resize divider. */
   useEffect(() => {
@@ -179,7 +208,6 @@ export function WorkbenchLayout() {
     };
   }, [setSidebarWidth]);
 
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   const dirtyTabs = tabs.filter((tab) => tab.dirty);
 
   /** Saves every dirty tab sequentially (activating unmounted studios first) and exits only if all succeed. */
@@ -221,18 +249,14 @@ export function WorkbenchLayout() {
     document.body.style.cursor = "col-resize";
   };
 
-  /** Renders the currently active studio, Dual Explorer, or Welcome viewport. */
-  const renderActiveViewport = () => {
-    if (activeTab && activeTab.kind === "dual-explorer") return <DualExplorerView />;
-    if (activeTab && activeTab.kind === "mod-project") return <ModProjectView />;
-    if (activeTab && activeTab.kind === "shp" && activeTab.shpId !== undefined)
-      return <ShpStudio key={`shp-${activeTab.shpId}`} shpId={activeTab.shpId} />;
-    if (activeTab && activeTab.kind === "ini" && activeTab.iniId !== undefined)
-      return <IniEditor key={`ini-${activeTab.iniId}`} iniId={activeTab.iniId} />;
-    if (activeTab && activeTab.kind === "vxl" && activeTab.vxlId !== undefined)
-      return <VxlStudio key={`vxl-${activeTab.vxlId}`} vxlId={activeTab.vxlId} />;
-    if (activeTab && activeTab.kind === "tmp" && activeTab.tmpId !== undefined)
-      return <TmpViewer key={`tmp-${activeTab.tmpId}`} tmpId={activeTab.tmpId} />;
+  /** Renders the studio, Dual Explorer, Mod Project, or Welcome viewport for a single open tab. */
+  const renderTabViewport = (tab: TabItem) => {
+    if (tab.kind === "dual-explorer") return <DualExplorerView />;
+    if (tab.kind === "mod-project") return <ModProjectView />;
+    if (tab.kind === "shp" && tab.shpId !== undefined) return <ShpStudio shpId={tab.shpId} />;
+    if (tab.kind === "ini" && tab.iniId !== undefined) return <IniEditor iniId={tab.iniId} />;
+    if (tab.kind === "vxl" && tab.vxlId !== undefined) return <VxlStudio vxlId={tab.vxlId} />;
+    if (tab.kind === "tmp" && tab.tmpId !== undefined) return <TmpViewer tmpId={tab.tmpId} />;
     return <WelcomeView />;
   };
 
@@ -275,7 +299,16 @@ export function WorkbenchLayout() {
           {/* active studio viewport & resizable bottom panel - section */}
           <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
             <ResizablePanel id="workbench-main" defaultSize="72%" minSize="30%">
-              <main className="h-full w-full overflow-hidden">{renderActiveViewport()}</main>
+              <main className="h-full w-full overflow-hidden">
+                {tabs.map((tab) => (
+                  <div
+                    key={tab.id}
+                    className={tab.id === activeTabId ? "h-full w-full overflow-hidden" : "hidden"}
+                  >
+                    {renderTabViewport(tab)}
+                  </div>
+                ))}
+              </main>
             </ResizablePanel>
 
             {bottomPanelOpen && (

@@ -20,7 +20,7 @@ export const shpStudioPtBr = {
     undo: "Desfazer (Ctrl+Z)",
     redo: "Refazer (Ctrl+Y)",
     zoomOut: "Diminuir Zoom",
-    zoomReset: "Resetar Zoom",
+    zoomReset: "Resetar Zoom (Ctrl+0)",
     zoomIn: "Aumentar Zoom",
     gridTitle: "Grid de Pixels (visível ≥ 400%)",
     gridLabel: "Grid",

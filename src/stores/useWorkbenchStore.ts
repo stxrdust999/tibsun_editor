@@ -1,6 +1,19 @@
 import { create } from "zustand";
 import { tStatic } from "../i18n";
-import { iniClose, shpClose, tmpClose, vxlClose } from "../services/tauri/commands";
+import {
+  iniClose,
+  iniOpenFile,
+  iniOpenFromMix,
+  shpClose,
+  shpOpenFile,
+  shpOpenFromMix,
+  tmpClose,
+  tmpOpenFile,
+  tmpOpenFromMix,
+  vxlClose,
+  vxlOpenFile,
+  vxlOpenFromMix,
+} from "../services/tauri/commands";
 import type {
   ActivitySection,
   IniInfoDto,
@@ -19,6 +32,18 @@ const WELCOME_TAB_ID = "welcome";
 const DUAL_EXPLORER_TAB_ID = "dual-explorer";
 const MOD_PROJECT_TAB_ID = "mod-project";
 const MAX_LOG_ENTRIES = 200;
+const MAX_CLOSED_TABS_HISTORY = 20;
+
+let emptyTabSequence = 0;
+
+/** Snapshot of a closed workbench tab used to reopen it via `Ctrl+Shift+T`. */
+export interface ClosedTabRecord {
+  kind: Exclude<TabItem["kind"], "welcome">;
+  title: string;
+  path?: string;
+  mixId?: number;
+  entryId?: number;
+}
 
 interface WorkbenchState {
   tabs: TabItem[];
@@ -40,7 +65,18 @@ interface WorkbenchState {
   modifiedShpNames: string[];
   /** Imperative save handlers registered by mounted studio editors, indexed by tab ID. */
   tabSaveHandlers: Record<string, () => Promise<boolean>>;
+  /** LIFO stack of recently closed non-welcome tabs for `Ctrl+Shift+T` restoration. */
+  closedTabsHistory: ClosedTabRecord[];
+  /** Pending tab ID requested to close via keyboard shortcut (`Ctrl+W`), handled by `TabBar`. */
+  pendingCloseTabRequestId: string | null;
+  /** Last active zoom level used in SHP Studio during this session, inherited by new SHP tabs. */
+  lastShpStudioZoom: number | null;
   logs: WorkbenchLogEntry[];
+  openEmptyTab: () => void;
+  reopenLastClosedTab: () => Promise<void>;
+  requestCloseTab: (tabId: string) => void;
+  clearPendingCloseTabRequest: () => void;
+  setLastShpStudioZoom: (zoom: number) => void;
   openDualExplorerTab: () => void;
   openModProjectTab: () => void;
   openShpTab: (
@@ -112,6 +148,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   tmpDocuments: {},
   modifiedShpNames: [],
   tabSaveHandlers: {},
+  closedTabsHistory: [],
+  pendingCloseTabRequestId: null,
+  lastShpStudioZoom: null,
   logs: [
     {
       id: "boot-0",
@@ -121,6 +160,126 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       message: tStatic("workbench.store.bootLog"),
     },
   ],
+
+  openEmptyTab: () => {
+    emptyTabSequence += 1;
+    const emptyTabId = `welcome-${emptyTabSequence}`;
+    const emptyTab: TabItem = {
+      id: emptyTabId,
+      title: tStatic("workbench.tabs.welcome"),
+      kind: "welcome",
+      dirty: false,
+    };
+
+    set((state) => ({
+      tabs: [...state.tabs, emptyTab],
+      activeTabId: emptyTabId,
+    }));
+  },
+
+  reopenLastClosedTab: async () => {
+    const history = get().closedTabsHistory;
+    if (history.length === 0) return;
+
+    const record = history[history.length - 1];
+    set((state) => ({
+      closedTabsHistory: state.closedTabsHistory.slice(0, -1),
+    }));
+
+    if (record.kind === "dual-explorer") {
+      get().openDualExplorerTab();
+      return;
+    }
+
+    if (record.kind === "mod-project") {
+      get().openModProjectTab();
+      return;
+    }
+
+    const hasMixSource = record.mixId !== undefined && record.entryId !== undefined;
+    if (!hasMixSource && !record.path) {
+      get().addLog(
+        "warning",
+        "Workbench",
+        tStatic("workbench.store.reopenTabUnavailable", { title: record.title }),
+      );
+      return;
+    }
+
+    try {
+      if (record.kind === "shp") {
+        const shpInfo = hasMixSource
+          ? await shpOpenFromMix(record.mixId!, record.entryId!)
+          : await shpOpenFile(record.path!);
+        get().openShpTab(
+          shpInfo,
+          hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
+        );
+        const { usePaletteStore } = await import("./usePaletteStore");
+        await usePaletteStore
+          .getState()
+          .applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
+        return;
+      }
+
+      if (record.kind === "ini") {
+        const iniInfo = hasMixSource
+          ? await iniOpenFromMix(record.mixId!, record.entryId!)
+          : await iniOpenFile(record.path!);
+        get().openIniTab(
+          iniInfo,
+          hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
+        );
+        return;
+      }
+
+      if (record.kind === "vxl") {
+        const vxlInfo = hasMixSource
+          ? await vxlOpenFromMix(record.mixId!, record.entryId!)
+          : await vxlOpenFile(record.path!);
+        get().openVxlTab(
+          vxlInfo,
+          hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
+        );
+        const { usePaletteStore } = await import("./usePaletteStore");
+        await usePaletteStore.getState().applyAutoPalette(vxlInfo.name, 0, 0);
+        return;
+      }
+
+      if (record.kind === "tmp") {
+        const tmpInfo = hasMixSource
+          ? await tmpOpenFromMix(record.mixId!, record.entryId!)
+          : await tmpOpenFile(record.path!);
+        get().openTmpTab(
+          tmpInfo,
+          hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
+        );
+        const { usePaletteStore } = await import("./usePaletteStore");
+        await usePaletteStore
+          .getState()
+          .applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
+      }
+    } catch (error) {
+      get().addLog(
+        "warning",
+        "Workbench",
+        tStatic("workbench.store.reopenTabFailed", {
+          title: record.title,
+          error: String(error),
+        }),
+      );
+    }
+  },
+
+  requestCloseTab: (tabId) => {
+    const exists = get().tabs.some((tab) => tab.id === tabId);
+    if (!exists) return;
+    set({ pendingCloseTabRequestId: tabId });
+  },
+
+  clearPendingCloseTabRequest: () => set({ pendingCloseTabRequestId: null }),
+
+  setLastShpStudioZoom: (zoom) => set({ lastShpStudioZoom: zoom }),
 
   openDualExplorerTab: () => {
     const existingTab = get().tabs.find((tab) => tab.id === DUAL_EXPLORER_TAB_ID);
@@ -490,6 +649,31 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     set((state) => {
+      let resolvedPath: string | undefined;
+      if (targetTab.kind === "shp" && targetTab.shpId !== undefined) {
+        resolvedPath = state.shpDocuments[targetTab.shpId]?.path ?? undefined;
+      } else if (targetTab.kind === "ini" && targetTab.iniId !== undefined) {
+        resolvedPath = state.iniDocuments[targetTab.iniId]?.path ?? undefined;
+      } else if (targetTab.kind === "vxl" && targetTab.vxlId !== undefined) {
+        resolvedPath = state.vxlDocuments[targetTab.vxlId]?.path ?? undefined;
+      } else if (targetTab.kind === "tmp" && targetTab.tmpId !== undefined) {
+        resolvedPath = state.tmpDocuments[targetTab.tmpId]?.path ?? undefined;
+      }
+
+      const nextClosedTabsHistory: ClosedTabRecord[] =
+        targetTab.kind === "welcome"
+          ? state.closedTabsHistory
+          : [
+              ...state.closedTabsHistory.slice(-(MAX_CLOSED_TABS_HISTORY - 1)),
+              {
+                kind: targetTab.kind,
+                title: targetTab.title,
+                path: resolvedPath,
+                mixId: targetTab.mixId,
+                entryId: targetTab.entryId,
+              },
+            ];
+
       const remainingTabs = state.tabs.filter((tab) => tab.id !== tabId);
       const nextShpDocuments = { ...state.shpDocuments };
       const nextIniDocuments = { ...state.iniDocuments };
@@ -518,6 +702,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           vxlDocuments: nextVxlDocuments,
           tmpDocuments: nextTmpDocuments,
           tabSaveHandlers: nextTabSaveHandlers,
+          closedTabsHistory: nextClosedTabsHistory,
         };
       }
 
@@ -535,6 +720,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         vxlDocuments: nextVxlDocuments,
         tmpDocuments: nextTmpDocuments,
         tabSaveHandlers: nextTabSaveHandlers,
+        closedTabsHistory: nextClosedTabsHistory,
       };
     });
   },

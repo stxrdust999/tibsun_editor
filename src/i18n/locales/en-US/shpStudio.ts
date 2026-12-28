@@ -23,7 +23,7 @@ export const shpStudioEnUs: DeepStringRecord<typeof shpStudioPtBr> = {
     undo: "Undo (Ctrl+Z)",
     redo: "Redo (Ctrl+Y)",
     zoomOut: "Zoom Out",
-    zoomReset: "Reset Zoom",
+    zoomReset: "Reset Zoom (Ctrl+0)",
     zoomIn: "Zoom In",
     gridTitle: "Pixel Grid (visible ≥ 400%)",
     gridLabel: "Grid",

@@ -8,6 +8,8 @@ export const workbenchEnUs: DeepStringRecord<typeof workbenchPtBr> = {
     modProject: "Mod Project",
     unsavedChangesTooltip: "Unsaved changes",
     closeTabAria: "Close tab {title}",
+    newTabAria: "New empty tab",
+    newTabTooltip: "New empty tab",
     unsavedTitle: "Save changes before closing?",
     unsavedDescription:
       "The tab below has unsaved changes that will be lost if you do not save them.",
@@ -29,6 +31,9 @@ export const workbenchEnUs: DeepStringRecord<typeof workbenchPtBr> = {
     closeIniWarning: "Could not release INI #{id}: {error}",
     closeVxlWarning: "Could not release VXL #{id}: {error}",
     closeTmpWarning: "Could not release TMP #{id}: {error}",
+    reopenTabUnavailable:
+      'Cannot reopen "{title}" because the file was not saved to disk or MIX.',
+    reopenTabFailed: 'Could not reopen "{title}": {error}',
   },
   breadcrumb: {
     backTo: "Back to {name}",
