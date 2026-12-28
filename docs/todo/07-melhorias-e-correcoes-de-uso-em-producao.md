@@ -1,6 +1,6 @@
 # 07 — Melhorias e Correções Encontradas em Uso em Produção
 
-- **Status:** Planejado (backlog vivo de achados em uso real do aplicativo)
+- **Status:** Concluído (todos os 9 itens implementados e validados)
 - **Escopo de jogo:** *Command & Conquer: Tiberian Sun* e *Firestorm*
 - **Crates / áreas impactadas:** frontend Workbench (`src/features/mix-explorer/`, `DualExplorerView`, menus de contexto e atalhos), `src-tauri` (`commands/mix.rs`)
 
@@ -12,7 +12,7 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
 
 ## Itens Registrados
 
-### 1. Substituir Conteúdo de Asset Preservando o Nome Original (*Replace In-Place*)
+### 1. ~~Substituir Conteúdo de Asset Preservando o Nome Original (*Replace In-Place*)~~ ✅ Concluído
 - **Cenário real:** o modder possui um cameo antigo chamado `cyborg.shp` dentro de um `.mix` e gera uma versão nova chamada `cyborg_new.shp` (em `Downloads` ou em outro `.mix`). Copiar normalmente exigiria renomear o arquivo antes ou depois para não quebrar as referências em `rules.ini`/`art.ini`.
 - **Comportamento esperado:**
   - Ao copiar um arquivo (do sistema operacional/Windows ou de outro `.mix` aberto no `MIX Explorer` / `Dual Explorer`) e selecionar uma entrada existente dentro de um `.mix` alvo (ex.: `cyborg.shp`), disponibilizar a ação **"Substituir conteúdo com arquivo copiado"**;
@@ -21,20 +21,20 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
   - Exibir aviso de confirmação caso a extensão do arquivo copiado difira da entrada alvo (ex.: substituir `.shp` por `.pal` ou `.ini`);
   - Exibir toast de confirmação (ex.: *"Conteúdo de `cyborg.shp` substituído por `cyborg_new.shp`"*) e recarregar automaticamente o conteúdo caso o asset esteja aberto em alguma aba (ex.: `SHP Studio`).
 
-### 2. Navegação por Teclado (`↑` / `↓`) no MIX Explorer e Dual Explorer
+### 2. ~~Navegação por Teclado (`↑` / `↓`) no MIX Explorer e Dual Explorer~~ ✅ Concluído
 - **Cenário real:** ao inspecionar dezenas de sprites/arquivos em sequência dentro de um `.mix`, ter que clicar item por item com o mouse torna a navegação lenta.
 - **Comportamento esperado:**
   - Permitir usar as teclas **Seta para Cima (`ArrowUp`)** e **Seta para Baixo (`ArrowDown`)** para mover a seleção entre os arquivos tanto no **MIX Explorer** (sidebar esquerda) quanto em ambos os painéis do **Dual Explorer** (aba central);
   - Suportar `Home` / `End` / `PageUp` / `PageDown` para saltos rápidos, `Enter` para abrir o item selecionado no estúdio correspondente e `Shift + ↑/↓` para seleção múltipla contígua no `Dual Explorer`;
   - Manter o item selecionado sempre visível via scroll automático (`scrollIntoView` / controle de lista virtualizada) e atualizar imediatamente o Inspetor Contextual ao mudar o foco.
 
-### 3. Alerta de Colisão ao Renomear Arquivo com Nome Já Existente
+### 3. ~~Alerta de Colisão ao Renomear Arquivo com Nome Já Existente~~ ✅ Concluído
 - **Cenário real:** ao renomear um arquivo dentro de um `.mix` (ou diretório), não há alerta quando já existe outro arquivo com o mesmo nome no destino, podendo causar sobrescrita acidental ou colisão silenciosa de ID/hash.
 - **Comportamento esperado:**
   - Antes de efetivar o rename, validar se o novo nome já existe no mesmo `.mix` / diretório — utilizando comparação **case-insensitive** e também verificando colisão de **ID/hash Westwood** (`mix_id`), já que o engine de Tiberian Sun trata nomes de `.mix` de forma insensível a maiúsculas/minúsculas;
   - Exibir alerta claro ao usuário (inline no input de rename e/ou diálogo de confirmação) informando que já existe uma entrada com aquele nome, impedindo a operação por padrão ou exigindo confirmação explícita antes de substituir.
 
-### 4. Gestão de Abas por Teclado (`Ctrl+W`, `Ctrl+Shift+T`) e Abrir Nova Aba Vazia
+### 4. ~~Gestão de Abas por Teclado (`Ctrl+W`, `Ctrl+Shift+T`) e Abrir Nova Aba Vazia~~ ✅ Concluído
 - **Cenário real:** no uso contínuo abrindo vários sprites e `.mix`, fechar abas com o mouse é lento, fechar uma aba por acidente obriga a procurá-la novamente no Explorer, e poder abrir uma nova aba limpa facilita iniciar um novo fluxo sem fechar o que já está aberto.
 - **Comportamento esperado:**
   - **Fechar aba ativa (`Ctrl+W`):** fechar a aba atualmente focada no Workbench (respeitando confirmação caso a aba tenha alterações não salvas);
@@ -48,14 +48,14 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
   - Verificar se a mesma quebra de altura/redimensionamento ocorre também nas demais telas/estúdios (`SHP Studio`, `INI Editor`, `VXL Studio`, `TMP Viewer`, tela inicial `Início`) ao abrir, redimensionar e fechar o painel de `Problemas` / `Logs`;
   - Garantir que todas as abas centrais se redimensionem corretamente sem colapsar conteúdo nem perder scroll ao alternar o `BottomPanel`.
 
-### 6. Persistência de Estado, Scroll e Pin (Fixar) entre Abas, MIX Explorer e Dual Explorer
+### 6. ~~Persistência de Estado, Scroll e Pin (Fixar) entre Abas, MIX Explorer e Dual Explorer~~ ✅ Concluído
 - **Cenário real:** ao rolar até o meio ou final da lista de arquivos de um `.mix` (no `MIX Explorer` ou no `Dual Explorer`), alternar para outra aba (ex.: `SHP Studio`) e retornar, o scroll volta para o topo, obrigando o usuário a procurar novamente onde estava. No `Dual Explorer`, também faz falta fixar um dos lados (pasta/MIX ou preview) enquanto navega no outro.
 - **Comportamento esperado:**
   - **Persistência como padrão:** preservar automaticamente a posição de scroll (`scrollTop`), estado de expansão, filtros/busca ativos e seleção corrente tanto nas abas centrais quanto no **MIX Explorer** (sidebar esquerda) e em ambos os painéis do **Dual Explorer** — evitando o unmount destrutivo desnecessário ou persistindo o estado por `tabId`/painel na store;
   - **Botão de Pin (Fixar) no `Dual Explorer`:** adicionar ação de fixar (`Pin`) em cada painel/aba do `Dual Explorer`, permitindo travar um `.mix`, pasta ou preview em um dos lados enquanto o usuário abre e inspeciona outros assets sem perder a referência fixada;
   - Aplicar o mesmo cuidado de persistência às demais abas/estúdios (ex.: posição de scroll/cursor no `INI Editor`, frame atual no `SHP Studio`).
 
-### 7. Persistência de Zoom entre Previews de SHP (e Demais Assets Visuais)
+### 7. ~~Persistência de Zoom entre Previews de SHP (e Demais Assets Visuais)~~ ✅ Concluído
 - **Cenário real:** ao selecionar um `.shp` (ex.: um cameo ou sprite) e ajustar o zoom para inspecionar detalhes, ao clicar no próximo `.shp` da lista o zoom volta para o valor padrão, exigindo dar zoom repetidamente a cada arquivo selecionado.
 - **Comportamento esperado:**
   - Persistir o nível de zoom atual (ex.: em preferência de sessão no `useWorkbenchStore` / `SHP Studio`) ao alternar entre previews de `.shp` consecutivos, em vez de resetar para o default a cada troca de arquivo;
@@ -77,14 +77,14 @@ Reunir correções, proteções contra erro humano e atalhos de ergonomia identi
 
 ---
 
-## Critérios de Aceitação (Futuro)
+## Critérios de Aceitação
 
-- [ ] Copiar um arquivo externo ou de outro `.mix` e disparar **"Substituir conteúdo"** (via menu de contexto ou `<kbd>` mapeado) atualiza os bytes da entrada alvo preservando exatamente o nome e ID originais no `.mix` e no `LMD`.
-- [ ] Navegar com `↑` e `↓` funciona de forma fluida no `MIX Explorer` e no `Dual Explorer`, com auto-scroll e abertura via `Enter`.
-- [ ] Tentar renomear um arquivo para um nome já existente (inclusive diferindo apenas em maiúsculas/minúsculas) dispara um alerta claro e impede sobrescrita silenciosa.
-- [ ] `Ctrl+W` fecha a aba ativa, `Ctrl+Shift+T` reabre abas fechadas na ordem LIFO e o botão `+` (ou atalho) abre uma nova aba vazia com a tela inicial padrão do Workbench.
+- [x] Copiar um arquivo externo ou de outro `.mix` e disparar **"Substituir conteúdo"** (via menu de contexto ou `<kbd>` mapeado) atualiza os bytes da entrada alvo preservando exatamente o nome e ID originais no `.mix` e no `LMD`.
+- [x] Navegar com `↑` e `↓` funciona de forma fluida no `MIX Explorer` e no `Dual Explorer`, com auto-scroll e abertura via `Enter`.
+- [x] Tentar renomear um arquivo para um nome já existente (inclusive diferindo apenas em maiúsculas/minúsculas) dispara um alerta claro e impede sobrescrita silenciosa.
+- [x] `Ctrl+W` fecha a aba ativa, `Ctrl+Shift+T` reabre abas fechadas na ordem LIFO e o botão `+` (ou atalho) abre uma nova aba vazia com a tela inicial padrão do Workbench.
 - [x] Abrir, redimensionar e fechar o painel de `Problemas` / `Logs` preserva a visualização íntegra no `Dual Explorer` e em todas as demais telas/estúdios do Workbench.
-- [ ] Alternar entre abas e navegar no `MIX Explorer` / `Dual Explorer` preserva posição de scroll, filtros e seleção por padrão, e o botão de **Pin** permite fixar um painel (`.mix`/pasta ou preview) no `Dual Explorer`.
-- [ ] Trocar de um `.shp` para outro mantém o último nível de zoom escolhido pelo usuário até que ele altere ou resete manualmente.
+- [x] Alternar entre abas e navegar no `MIX Explorer` / `Dual Explorer` preserva posição de scroll, filtros e seleção por padrão, e o botão de **Pin** permite fixar um painel (`.mix`/pasta ou preview) no `Dual Explorer`.
+- [x] Trocar de um `.shp` para outro mantém o último nível de zoom escolhido pelo usuário até que ele altere ou resete manualmente.
 - [x] Editar um `.shp` aberto a partir de um `.mix` e acionar **Salvar (`Ctrl+S`)** sobrescreve diretamente a entrada original dentro do `.mix` sem abrir o diálogo *"Salvar Como"* do Windows (deixando a exportação solta apenas em **"Salvar Como..."**).
 - [x] Fechar qualquer aba (ou o app) com alterações não salvas — seja arquivo novo ou pré-existente — exibe confirmação (*Salvar* / *Descartar* / *Cancelar*) antes de encerrar.
