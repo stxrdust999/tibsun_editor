@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.3](https://github.com/stxrdust999/tibsun_editor/compare/v0.1.2...v0.1.3) (2026-12-28)
+
+
+### Novidades
+
+* **branding:** adiciona logos neon transparentes e atualiza ícones Tauri ([10833ad](https://github.com/stxrdust999/tibsun_editor/commit/10833ad5869a702b81e6c0f8f98f06939c63a924))
+* **mix-explorer:** adiciona Replace In-Place, navegação por teclado, validação de rename, Pin e persistência ([57c42e2](https://github.com/stxrdust999/tibsun_editor/commit/57c42e26ff1b60b67c87372e34202432aaa6123a))
+* **settings:** adiciona configurações globais, aba aparência e i18n pt-BR/en-US ([af97033](https://github.com/stxrdust999/tibsun_editor/commit/af9703327cfcef4c6c82efd6dd407fd78cb8b5f5))
+* **workbench:** adiciona atalhos de abas, persistência sem unmount e zoom no SHP Studio ([e917315](https://github.com/stxrdust999/tibsun_editor/commit/e9173155398b3903d8582a9b38821659c0ada47f))
+
+
+### Correções
+
+* **vxl-studio:** alinha Grid Foundation, raycasting e câmera à matriz HVA e corrige i18n de remap ([37acd4a](https://github.com/stxrdust999/tibsun_editor/commit/37acd4a58a487a40c01e8a302bc7ef686aaa807d))
+
 ## [0.1.2](https://github.com/stxrdust999/tibsun_editor/compare/v0.1.1...v0.1.2) (2026-12-26)
 
 
