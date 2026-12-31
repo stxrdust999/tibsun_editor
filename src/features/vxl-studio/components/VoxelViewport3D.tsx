@@ -48,7 +48,10 @@ interface HoverTarget {
   pickedColor: number | null;
 }
 
-/** Converts an optional 3x4 HVA transform matrix into a Three.js 4x4 affine matrix. */
+/** Default Westwood Tiberian Sun voxel scale (`1 / 12`) when section 0 reports a zero scale. */
+const DEFAULT_VXL_SCALE = 1 / 12;
+
+/** Converts an optional 3x4 HVA or VXL tailer transform matrix into a Three.js 4x4 affine matrix. */
 function buildHvaMatrix4(hvaMatrix: HvaMatrix3x4 | undefined): THREE.Matrix4 {
   const matrix = new THREE.Matrix4();
   if (!hvaMatrix) return matrix;
@@ -61,12 +64,49 @@ function buildHvaMatrix4(hvaMatrix: HvaMatrix3x4 | undefined): THREE.Matrix4 {
   return matrix;
 }
 
-/** Applies an optional 3x4 HVA matrix directly to a Three.js Object3D or resets it to identity. */
-function applyOptionalHvaMatrix(
-  object: THREE.Object3D,
+/**
+ * Composes the full Westwood section matrix mapping local voxel grid coordinates `[0..cx, 0..cy, 0..cz]`
+ * into `[minBounds, maxBounds]` and applying either the active HVA frame (with translation scaled by
+ * section 0's `scale`) or the section tailer's fallback `transform`.
+ */
+function buildSectionMatrix4(
+  section: VxlSectionMetaDto | undefined,
   hvaMatrix: HvaMatrix3x4 | undefined,
+  firstSectionScale: number,
+): THREE.Matrix4 {
+  if (!section) return buildHvaMatrix4(hvaMatrix);
+
+  const matrix = buildHvaMatrix4(hvaMatrix ?? section.transform);
+  if (hvaMatrix) {
+    matrix.elements[12] *= firstSectionScale;
+    matrix.elements[13] *= firstSectionScale;
+    matrix.elements[14] *= firstSectionScale;
+  }
+
+  const [minX, minY, minZ] = section.minBounds;
+  const [maxX, maxY, maxZ] = section.maxBounds;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const spanZ = maxZ - minZ;
+
+  /** Guards degenerate bounds axes against producing a singular matrix during raycast inversion. */
+  const scaleX = Math.abs(spanX) <= 1e-6 ? 1 : spanX / Math.max(1, section.cx);
+  const scaleY = Math.abs(spanY) <= 1e-6 ? 1 : spanY / Math.max(1, section.cy);
+  const scaleZ = Math.abs(spanZ) <= 1e-6 ? 1 : spanZ / Math.max(1, section.cz);
+
+  const boundsTranslation = new THREE.Matrix4().makeTranslation(minX, minY, minZ);
+  const boundsScale = new THREE.Matrix4().makeScale(scaleX, scaleY, scaleZ);
+  return matrix.multiply(boundsTranslation).multiply(boundsScale);
+}
+
+/** Applies the composed section/HVA transform directly to a Three.js Object3D or resets it to identity. */
+function applySectionTransform(
+  object: THREE.Object3D,
+  section: VxlSectionMetaDto | undefined,
+  hvaMatrix: HvaMatrix3x4 | undefined,
+  firstSectionScale: number,
 ): void {
-  if (!hvaMatrix) {
+  if (!section && !hvaMatrix) {
     object.matrixAutoUpdate = true;
     object.position.set(0, 0, 0);
     object.rotation.set(0, 0, 0);
@@ -77,7 +117,7 @@ function applyOptionalHvaMatrix(
   }
 
   object.matrixAutoUpdate = false;
-  object.matrix.copy(buildHvaMatrix4(hvaMatrix));
+  object.matrix.copy(buildSectionMatrix4(section, hvaMatrix, firstSectionScale));
   object.matrixWorldNeedsUpdate = true;
   object.updateMatrixWorld(true);
 }
@@ -280,26 +320,29 @@ export function VoxelViewport3D({
     const controls = controlsRef.current;
     if (!camera || !controls) return;
 
-    const cx = Math.max(8, section?.cx ?? 16);
-    const cy = Math.max(8, section?.cy ?? 16);
-    const cz = Math.max(8, section?.cz ?? 16);
-    const maxSpan = Math.max(cx, cy, cz);
+    const rawCx = section?.cx ?? 16;
+    const rawCy = section?.cy ?? 16;
+    const rawCz = section?.cz ?? 16;
+    const maxSpan = Math.max(8, rawCx, rawCy, rawCz);
     const distance = maxSpan * 1.65;
 
-    const activeMatrix = buildHvaMatrix4(
+    const firstSectionScale = latestPropsRef.current.sections[0]?.scale || DEFAULT_VXL_SCALE;
+    const activeMatrix = buildSectionMatrix4(
+      section,
       section ? latestPropsRef.current.hvaMatrices?.[section.index] : undefined,
+      firstSectionScale,
     );
     const sectionCenter = new THREE.Vector3(
-      cx / 2,
-      cy / 2,
-      Math.min(cz / 3, maxSpan / 4),
+      rawCx / 2,
+      rawCy / 2,
+      Math.min(rawCz / 3, maxSpan / 4),
     ).applyMatrix4(activeMatrix);
 
     controls.target.copy(sectionCenter);
     camera.position.set(
       sectionCenter.x + distance * 0.78,
       sectionCenter.y - distance * 0.78,
-      sectionCenter.z + Math.max(8, cz * 0.35 + distance * 0.58),
+      sectionCenter.z + Math.max(8, rawCz * 0.35 + distance * 0.58),
     );
     controls.update();
   }, []);
@@ -483,8 +526,18 @@ export function VoxelViewport3D({
       hoveredSectionIndexRef.current = target.sectionIndex;
       const props = latestPropsRef.current;
 
-      if (hoverRootRef.current)
-        applyOptionalHvaMatrix(hoverRootRef.current, props.hvaMatrices?.[target.sectionIndex]);
+      if (hoverRootRef.current) {
+        const targetSection = props.sections.find(
+          (section) => section.index === target.sectionIndex,
+        );
+        const firstSectionScale = props.sections[0]?.scale || DEFAULT_VXL_SCALE;
+        applySectionTransform(
+          hoverRootRef.current,
+          targetSection,
+          props.hvaMatrices?.[target.sectionIndex],
+          firstSectionScale,
+        );
+      }
 
       if (props.activeTool === 'add') {
         const previewRgb = resolveVoxelRgb(
@@ -823,10 +876,20 @@ export function VoxelViewport3D({
     }
   }, [hiddenSections, paletteColors, remapColor, sectionVoxels, sections]);
 
-  /** Applies per-frame 3x4 `.hva` transformation matrices to each section, the active foundation grid, and hover indicators. */
+  /** Applies composed section bounds and per-frame `.hva` (or tailer fallback) transforms to all sections, foundation grid, and hover indicators. */
   useEffect(() => {
+    const firstSectionScale = sections[0]?.scale || DEFAULT_VXL_SCALE;
+    const sectionsByIndex = new Map<number, VxlSectionMetaDto>(
+      sections.map((section) => [section.index, section]),
+    );
+
     for (const [sectionIndex, entry] of sectionEntriesRef.current.entries()) {
-      applyOptionalHvaMatrix(entry.group, hvaMatrices?.[sectionIndex]);
+      applySectionTransform(
+        entry.group,
+        sectionsByIndex.get(sectionIndex),
+        hvaMatrices?.[sectionIndex],
+        firstSectionScale,
+      );
     }
 
     const activeSection =
@@ -834,13 +897,25 @@ export function VoxelViewport3D({
     const activeHvaMatrix = activeSection ? hvaMatrices?.[activeSection.index] : undefined;
 
     if (foundationRootRef.current)
-      applyOptionalHvaMatrix(foundationRootRef.current, activeHvaMatrix);
+      applySectionTransform(
+        foundationRootRef.current,
+        activeSection,
+        activeHvaMatrix,
+        firstSectionScale,
+      );
 
     if (hoverRootRef.current) {
       const hoverSectionIndex = hoveredSectionIndexRef.current ?? activeSection?.index;
+      const hoverSection =
+        hoverSectionIndex !== undefined ? sectionsByIndex.get(hoverSectionIndex) : undefined;
       const hoverHvaMatrix =
         hoverSectionIndex !== undefined ? hvaMatrices?.[hoverSectionIndex] : undefined;
-      applyOptionalHvaMatrix(hoverRootRef.current, hoverHvaMatrix);
+      applySectionTransform(
+        hoverRootRef.current,
+        hoverSection,
+        hoverHvaMatrix,
+        firstSectionScale,
+      );
     }
 
     if (!hasFramedHvaCameraRef.current && hvaMatrices !== null && activeSection) {

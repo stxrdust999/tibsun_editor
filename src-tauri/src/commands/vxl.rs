@@ -32,6 +32,7 @@ pub struct VxlSectionMetaDto {
     pub voxel_count: usize,
     pub min_bounds: [f32; 3],
     pub max_bounds: [f32; 3],
+    pub transform: [[f32; 4]; 3],
 }
 
 /// Metadados completos de um documento VXL (e animação HVA opcional) aberto na sessão.
@@ -70,6 +71,7 @@ pub(crate) fn section_to_meta_dto(index: usize, section: &VxlSection) -> VxlSect
         voxel_count: section.voxels.len(),
         min_bounds: section.min_bounds,
         max_bounds: section.max_bounds,
+        transform: section.transform,
     }
 }
 

@@ -148,6 +148,8 @@ export interface TabItem {
   iniId?: number;
   vxlId?: number;
   tmpId?: number;
+  /** Palette ID associated with graphical tabs (`shp`, `vxl`, `tmp`). */
+  palId?: number;
   mixId?: number;
   entryId?: number;
   dirty: boolean;
@@ -220,6 +222,8 @@ export interface VxlSectionMetaDto {
   voxelCount: number;
   minBounds: [number, number, number];
   maxBounds: [number, number, number];
+  /** Fallback 3×4 affine transform from the VXL section tailer when no `.hva` is loaded. */
+  transform: HvaMatrix3x4;
 }
 
 /** Loaded VXL document descriptor returned by VXL open/create/import/HVA commands. */
