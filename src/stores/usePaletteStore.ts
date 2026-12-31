@@ -18,6 +18,12 @@ export const REMAP_PRESETS: readonly RemapPreset[] = [
   { id: "green", label: "Verde", rgb: [48, 192, 88] },
 ] as const;
 
+/** Options controlling side effects when activating a palette. */
+export interface SelectPaletteOptions {
+  /** When false, updates the global palette without overwriting the active tab's stored `palId`. */
+  syncActiveTab?: boolean;
+}
+
 interface PaletteState {
   palettes: PaletteSummaryDto[];
   loadedPalettes: Record<number, PaletteDto>;
@@ -28,12 +34,18 @@ interface PaletteState {
   isLoading: boolean;
   loadDefaultPalettes: () => Promise<void>;
   refreshPalettes: () => Promise<void>;
-  selectPalette: (palId: number) => Promise<void>;
+  selectPalette: (palId: number, options?: SelectPaletteOptions) => Promise<void>;
   loadPaletteFile: (path: string) => Promise<PaletteDto | null>;
   loadPaletteFromMix: (mixId: number, entryId: number) => Promise<PaletteDto | null>;
   setRemapColor: (rgb: RgbTuple | null) => void;
   setAutoPaletteEnabled: (enabled: boolean) => void;
   applyAutoPalette: (filename: string, width: number, height: number) => Promise<PaletteDto | null>;
+}
+
+/** Associates a palette ID with the currently active graphical tab, if any. */
+function syncPaletteWithActiveTab(palId: number): void {
+  const workbenchState = useWorkbenchStore.getState();
+  workbenchState.setTabPaletteId(workbenchState.activeTabId, palId);
 }
 
 /**
@@ -76,13 +88,16 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
     }
   },
 
-  selectPalette: async (palId) => {
+  selectPalette: async (palId, options) => {
+    const shouldSyncActiveTab = options?.syncActiveTab !== false;
     const cachedPalette = get().loadedPalettes[palId];
     if (cachedPalette) {
       set({ activePaletteId: palId, activePalette: cachedPalette });
+      if (shouldSyncActiveTab) syncPaletteWithActiveTab(palId);
       return;
     }
 
+    const targetTabId = shouldSyncActiveTab ? useWorkbenchStore.getState().activeTabId : null;
     set({ isLoading: true });
     try {
       const palette = await palGet(palId);
@@ -95,6 +110,7 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
         activePalette: palette,
         isLoading: false,
       }));
+      if (targetTabId !== null) useWorkbenchStore.getState().setTabPaletteId(targetTabId, palette.palId);
     } catch (error) {
       set({ isLoading: false });
       useWorkbenchStore
@@ -118,6 +134,7 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
         activePalette: palette,
         isLoading: false,
       }));
+      syncPaletteWithActiveTab(palette.palId);
       useWorkbenchStore
         .getState()
         .addLog("success", "Paleta", `Paleta "${palette.name}" carregada e ativada.`);
@@ -146,6 +163,7 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
         activePalette: palette,
         isLoading: false,
       }));
+      syncPaletteWithActiveTab(palette.palId);
       useWorkbenchStore
         .getState()
         .addLog("success", "Paleta", `Paleta "${palette.name}" ativada a partir do MIX.`);
@@ -196,28 +214,38 @@ export const usePaletteStore = create<PaletteState>((set, get) => ({
   applyAutoPalette: async (filename, width, height) => {
     if (!get().autoPaletteEnabled) return null;
 
+    /** Captures target tab before async IPC so switching tabs mid-request cannot corrupt the new active tab. */
+    const targetTabId = useWorkbenchStore.getState().activeTabId;
+
     try {
       const recommendedPalette = await palAutoSelect(filename, width, height);
       if (!recommendedPalette) return null;
 
+      const workbenchState = useWorkbenchStore.getState();
+      workbenchState.setTabPaletteId(targetTabId, recommendedPalette.palId);
+
+      const isTargetStillActive = workbenchState.activeTabId === targetTabId;
       const previousPaletteId = get().activePaletteId;
+
       set((state) => ({
         loadedPalettes: {
           ...state.loadedPalettes,
           [recommendedPalette.palId]: recommendedPalette,
         },
-        activePaletteId: recommendedPalette.palId,
-        activePalette: recommendedPalette,
+        ...(isTargetStillActive
+          ? {
+              activePaletteId: recommendedPalette.palId,
+              activePalette: recommendedPalette,
+            }
+          : {}),
       }));
 
-      if (previousPaletteId !== recommendedPalette.palId) {
-        useWorkbenchStore
-          .getState()
-          .addLog(
-            "info",
-            "Auto-PAL",
-            `Paleta "${recommendedPalette.name}" aplicada automaticamente para "${filename}".`,
-          );
+      if (isTargetStillActive && previousPaletteId !== recommendedPalette.palId) {
+        workbenchState.addLog(
+          "info",
+          "Auto-PAL",
+          `Paleta "${recommendedPalette.name}" aplicada automaticamente para "${filename}".`,
+        );
       }
 
       return recommendedPalette;

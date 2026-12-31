@@ -27,6 +27,7 @@ import type {
   WorkbenchLogLevel,
 } from "../types/ipc";
 import { useDiagnosticsStore } from "./useDiagnosticsStore";
+import { usePaletteStore } from "./usePaletteStore";
 
 const WELCOME_TAB_ID = "welcome";
 const DUAL_EXPLORER_TAB_ID = "dual-explorer";
@@ -105,6 +106,7 @@ interface WorkbenchState {
   saveTabById: (tabId: string) => Promise<boolean>;
   closeTab: (tabId: string) => Promise<void>;
   setActiveTab: (tabId: string) => void;
+  setTabPaletteId: (tabId: string, palId: number) => void;
   setTabDirty: (shpId: number, dirty: boolean) => void;
   setIniTabDirty: (iniId: number, dirty: boolean) => void;
   setVxlTabDirty: (vxlId: number, dirty: boolean) => void;
@@ -121,6 +123,17 @@ interface WorkbenchState {
 /** Formats the current local time as `HH:MM:SS` for bottom panel logs. */
 function formatTimestamp(): string {
   return new Date().toLocaleTimeString("pt-BR", { hour12: false });
+}
+
+/** Returns true when a tab renders indexed-color graphics tied to a palette. */
+function isGraphicalTabKind(kind: TabItem["kind"]): boolean {
+  return kind === "shp" || kind === "vxl" || kind === "tmp";
+}
+
+/** Restores the stored palette of a graphical tab without writing back to the tab record. */
+function restoreTabPalette(tab: TabItem | undefined): void {
+  if (!tab || !isGraphicalTabKind(tab.kind) || tab.palId === undefined) return;
+  void usePaletteStore.getState().selectPalette(tab.palId, { syncActiveTab: false });
 }
 
 /**
@@ -215,7 +228,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           shpInfo,
           hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
         );
-        const { usePaletteStore } = await import("./usePaletteStore");
         await usePaletteStore
           .getState()
           .applyAutoPalette(shpInfo.name, shpInfo.width, shpInfo.height);
@@ -241,7 +253,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           vxlInfo,
           hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
         );
-        const { usePaletteStore } = await import("./usePaletteStore");
         await usePaletteStore.getState().applyAutoPalette(vxlInfo.name, 0, 0);
         return;
       }
@@ -254,7 +265,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           tmpInfo,
           hasMixSource ? { mixId: record.mixId, entryId: record.entryId } : undefined,
         );
-        const { usePaletteStore } = await import("./usePaletteStore");
         await usePaletteStore
           .getState()
           .applyAutoPalette(tmpInfo.name, tmpInfo.tileWidth, tmpInfo.tileHeight);
@@ -324,6 +334,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   openShpTab: (shpInfo, source) => {
     const tabId = `shp-${shpInfo.shpId}`;
     const existingTab = get().tabs.find((tab) => tab.id === tabId);
+    const initialPaletteId = usePaletteStore.getState().activePaletteId ?? undefined;
 
     set((state) => {
       const updatedDocuments = {
@@ -354,6 +365,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         title: shpInfo.name,
         kind: "shp",
         shpId: shpInfo.shpId,
+        palId: initialPaletteId,
         mixId: source?.mixId,
         entryId: source?.entryId,
         dirty: initialDirty,
@@ -366,6 +378,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         modifiedShpNames: nextModifiedShpNames,
       };
     });
+
+    if (existingTab) restoreTabPalette(existingTab);
   },
 
   updateShpInfo: (shpInfo) => {
@@ -459,6 +473,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   openVxlTab: (vxlInfo, source) => {
     const tabId = `vxl-${vxlInfo.vxlId}`;
     const existingTab = get().tabs.find((tab) => tab.id === tabId);
+    const initialPaletteId = usePaletteStore.getState().activePaletteId ?? undefined;
 
     set((state) => {
       const updatedVxlDocuments = {
@@ -478,6 +493,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         title: vxlInfo.name,
         kind: "vxl",
         vxlId: vxlInfo.vxlId,
+        palId: initialPaletteId,
         mixId: source?.mixId,
         entryId: source?.entryId,
         dirty: source?.initialDirty ?? false,
@@ -489,6 +505,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         vxlDocuments: updatedVxlDocuments,
       };
     });
+
+    if (existingTab) restoreTabPalette(existingTab);
   },
 
   updateVxlDocument: (vxlInfo) => {
@@ -525,6 +543,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   openTmpTab: (tmpInfo, source) => {
     const tabId = `tmp-${tmpInfo.tmpId}`;
     const existingTab = get().tabs.find((tab) => tab.id === tabId);
+    const initialPaletteId = usePaletteStore.getState().activePaletteId ?? undefined;
 
     set((state) => {
       const updatedTmpDocuments = {
@@ -544,6 +563,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         title: tmpInfo.name,
         kind: "tmp",
         tmpId: tmpInfo.tmpId,
+        palId: initialPaletteId,
         mixId: source?.mixId,
         entryId: source?.entryId,
         dirty: false,
@@ -555,6 +575,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         tmpDocuments: updatedTmpDocuments,
       };
     });
+
+    if (existingTab) restoreTabPalette(existingTab);
   },
 
   registerTabSaveHandler: (tabId, handler) => {
@@ -648,6 +670,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
     }
 
+    let nextActiveTabToRestore: TabItem | undefined;
+
     set((state) => {
       let resolvedPath: string | undefined;
       if (targetTab.kind === "shp" && targetTab.shpId !== undefined) {
@@ -707,10 +731,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
 
       const closedIndex = state.tabs.findIndex((tab) => tab.id === tabId);
-      const nextActiveTabId =
-        state.activeTabId === tabId
-          ? remainingTabs[Math.max(0, closedIndex - 1)].id
-          : state.activeTabId;
+      const isClosingActiveTab = state.activeTabId === tabId;
+      const fallbackActiveTab = remainingTabs[Math.max(0, closedIndex - 1)];
+      const nextActiveTabId = isClosingActiveTab ? fallbackActiveTab.id : state.activeTabId;
+      if (isClosingActiveTab) nextActiveTabToRestore = fallbackActiveTab;
 
       return {
         tabs: remainingTabs,
@@ -723,9 +747,28 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         closedTabsHistory: nextClosedTabsHistory,
       };
     });
+
+    restoreTabPalette(nextActiveTabToRestore);
   },
 
-  setActiveTab: (tabId) => set({ activeTabId: tabId }),
+  setActiveTab: (tabId) => {
+    set({ activeTabId: tabId });
+    const targetTab = get().tabs.find((tab) => tab.id === tabId);
+    restoreTabPalette(targetTab);
+  },
+
+  setTabPaletteId: (tabId, palId) => {
+    set((state) => {
+      const targetTab = state.tabs.find((tab) => tab.id === tabId);
+      const shouldSkipUpdate =
+        !targetTab || !isGraphicalTabKind(targetTab.kind) || targetTab.palId === palId;
+      if (shouldSkipUpdate) return state;
+
+      return {
+        tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, palId } : tab)),
+      };
+    });
+  },
 
   setTabDirty: (shpId, dirty) => {
     set((state) => {
