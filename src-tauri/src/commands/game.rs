@@ -212,8 +212,12 @@ pub fn pal_auto_select(
     height: u16,
     state: State<'_, Mutex<AppState>>,
 ) -> Result<Option<PaletteDto>, String> {
-    let recommended_name = recommend_palette_name(&filename, width, height);
     let app_state = lock_state(&state)?;
+    let recommended_name = app_state
+        .game_vfs
+        .as_ref()
+        .map(|vfs| vfs.recommend_palette_name(&filename, width, height))
+        .unwrap_or_else(|| recommend_palette_name(&filename, width, height));
 
     let found = app_state.palettes.values().find(|loaded| {
         loaded.name.eq_ignore_ascii_case(recommended_name)

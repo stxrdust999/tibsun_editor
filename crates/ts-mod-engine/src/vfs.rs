@@ -9,6 +9,8 @@ use ts_formats::mix::MixArchive;
 use ts_formats::pal::Palette;
 use ts_formats::shp::ShpFile;
 
+use crate::palette_selector::PaletteHintIndex;
+
 /// Sub-MIXes internos conhecidos de Tiberian Sun indexados em ordem de prioridade crescente.
 const KNOWN_NESTED_MIXES: &[&str] = &[
     "conquer.mix",
@@ -56,6 +58,7 @@ pub struct GameVfs {
     assets: HashMap<String, AssetLocation>,
     palettes: Vec<IndexedPalette>,
     mix_files: Vec<String>,
+    palette_index: PaletteHintIndex,
 }
 
 impl GameVfs {
@@ -128,12 +131,26 @@ impl GameVfs {
                 }
         }
 
+        // Constrói índice de dicas de paleta a partir de rules.ini/firestrm.ini e art.ini/artfs.ini.
+        let rules_owned: Vec<String> = ["rules.ini", "firestrm.ini"]
+            .iter()
+            .filter_map(|name| read_optional_ini_text(&assets, name))
+            .collect();
+        let art_owned: Vec<String> = ["art.ini", "artfs.ini"]
+            .iter()
+            .filter_map(|name| read_optional_ini_text(&assets, name))
+            .collect();
+        let rules_refs: Vec<&str> = rules_owned.iter().map(String::as_str).collect();
+        let art_refs: Vec<&str> = art_owned.iter().map(String::as_str).collect();
+        let palette_index = PaletteHintIndex::from_ini_sources(&rules_refs, &art_refs);
+
         Ok(Self {
             game_dir: game_dir.to_path_buf(),
             mod_dir: mod_dir.map(Path::to_path_buf),
             assets,
             palettes,
             mix_files,
+            palette_index,
         })
     }
 
@@ -192,6 +209,21 @@ impl GameVfs {
         read_asset_location(location)
     }
 
+    /// Recomenda a paleta ideal para um asset usando o índice de `rules.ini`/`art.ini` e sua origem no VFS.
+    pub fn recommend_palette_name(&self, filename: &str, width: u16, height: u16) -> &'static str {
+        let lookup_name = Path::new(filename)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_else(|| filename.to_ascii_lowercase());
+        let is_snow_location = self
+            .assets
+            .get(&lookup_name)
+            .is_some_and(is_snow_asset_location);
+
+        self.palette_index
+            .recommend(filename, width, height, is_snow_location)
+    }
+
     /// Lê metadados essenciais de um SHP (`width`, `height`, `frame_count`, `has_paired_shadows`)
     /// para validação rápida de Frame Budget em `art.ini`.
     pub fn read_shp_frame_count(&self, shp_name: &str) -> Option<(u16, u16, usize, bool)> {
@@ -216,6 +248,39 @@ impl GameVfs {
         let frame_count = u16::from_le_bytes([bytes[6], bytes[7]]) as usize;
         Some((width, height, frame_count, false))
     }
+}
+
+/// Verifica se um asset está localizado em um MIX de teatro de neve (`snow.mix` ou `isosnow.mix`).
+pub fn is_snow_asset_location(location: &AssetLocation) -> bool {
+    match location {
+        AssetLocation::LooseFile(_) => false,
+        AssetLocation::MixFile {
+            mix_path,
+            nested_path,
+            ..
+        } => {
+            let root_is_snow = mix_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_snow_mix_name);
+            root_is_snow || nested_path.iter().any(|name| is_snow_mix_name(name))
+        }
+    }
+}
+
+/// Verifica se o nome de arquivo de um `.mix` corresponde a um arquivo de teatro de neve.
+fn is_snow_mix_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("snow.mix") || name.eq_ignore_ascii_case("isosnow.mix")
+}
+
+/// Lê opcionalmente um arquivo INI indexado no mapa de assets convertendo bytes de forma tolerante a encoding.
+fn read_optional_ini_text(
+    assets: &HashMap<String, AssetLocation>,
+    lower_name: &str,
+) -> Option<String> {
+    let location = assets.get(lower_name)?;
+    let bytes = read_asset_location(location).ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Normaliza o nome de referência de um sprite garantindo sufixo `.shp` caso nenhuma extensão esteja presente.
@@ -563,5 +628,42 @@ mod tests {
 
         let _ = fs::remove_dir_all(&game_dir);
         let _ = fs::remove_dir_all(&mod_dir);
+    }
+
+    #[test]
+    fn recommends_palettes_using_indexed_ini_and_snow_mix_origin() {
+        let game_dir = create_temp_dir("autopal");
+
+        let mut snow_builder = MixBuilder::new().with_lmd(true);
+        snow_builder.add_file("snowtree.shp", build_sample_shp_bytes(false));
+        let snow_bytes = snow_builder.to_bytes().expect("snow.mix");
+
+        let mut tibsun_builder = MixBuilder::new().with_lmd(true);
+        tibsun_builder.add_file("snow.mix", snow_bytes);
+        fs::write(
+            game_dir.join("tibsun.mix"),
+            tibsun_builder.to_bytes().expect("tibsun.mix"),
+        )
+        .expect("gravar tibsun.mix");
+
+        fs::write(
+            game_dir.join("rules.ini"),
+            b"[Animations]\n1=BURN-M\n",
+        )
+        .expect("gravar rules.ini");
+        fs::write(
+            game_dir.join("art.ini"),
+            b"[GAPOWR]\nNewTheater=yes\n",
+        )
+        .expect("gravar art.ini");
+
+        let vfs = GameVfs::from_game_dir(&game_dir, None).expect("construir VFS");
+
+        assert_eq!(vfs.recommend_palette_name("BURN-M.SHP", 32, 32), "anim.pal");
+        assert_eq!(vfs.recommend_palette_name("GAPOWR.SHP", 120, 120), "unitsno.pal");
+        assert_eq!(vfs.recommend_palette_name("GTPOWR.SHP", 120, 120), "unittem.pal");
+        assert_eq!(vfs.recommend_palette_name("SNOWTREE.SHP", 64, 64), "unitsno.pal");
+
+        let _ = fs::remove_dir_all(&game_dir);
     }
 }

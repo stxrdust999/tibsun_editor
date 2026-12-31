@@ -19,7 +19,7 @@ pub use manifest::{
     IniMergeMode, MANIFEST_FILENAME, ModBuildConfig, ModManifest, ModMetadata, ModPaths,
     SpriteCompileRule, SpriteCompressionMode, SpriteDitherMode,
 };
-pub use palette_selector::recommend_palette_name;
+pub use palette_selector::{PaletteHintIndex, recommend_palette_name};
 pub use sync::{
     ModSyncHistoryEntry, ModSyncStatus, deactivate_mod, get_sync_status, sync_mod_to_game,
 };
