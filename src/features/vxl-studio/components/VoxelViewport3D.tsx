@@ -12,6 +12,7 @@ import {
   computeTsNormalLighting,
   expandSymmetryCoordinates,
   resolveVoxelRgb,
+  voxelKey,
 } from '../utils/tsNormals';
 import type { VoxelCellData, VoxelTool } from '../utils/tsNormals';
 
@@ -39,6 +40,7 @@ interface SectionRenderEntry {
   group: THREE.Group;
   mesh: THREE.InstancedMesh | null;
   voxels: VoxelCellData[];
+  instanceIndexByKey: Map<number, number>;
 }
 
 interface HoverTarget {
@@ -281,11 +283,14 @@ export function VoxelViewport3D({
   const highlightWireframesRef = useRef<THREE.LineSegments[]>([]);
   const hasFramedInitialCameraRef = useRef(false);
   const hasFramedHvaCameraRef = useRef(false);
+  const isPaintingDragRef = useRef(false);
+  const paintedCoordsMapRef = useRef<Map<number, [number, number, number]>>(new Map());
 
   /** Latest reactive props mirrored into a ref so DOM pointer handlers never read stale state. */
   const latestPropsRef = useRef({
     sections,
     activeSectionIndex,
+    hiddenSections,
     hvaMatrices,
     activeTool,
     selectedColorIndex,
@@ -301,6 +306,7 @@ export function VoxelViewport3D({
   latestPropsRef.current = {
     sections,
     activeSectionIndex,
+    hiddenSections,
     hvaMatrices,
     activeTool,
     selectedColorIndex,
@@ -582,6 +588,62 @@ export function VoxelViewport3D({
     [clearHoverIndicators],
   );
 
+  /**
+   * Accumulates target voxel coordinates into the active paint stroke and updates matching
+   * `InstancedMesh` colors immediately for 60fps visual feedback before the IPC commit on pointer up.
+   */
+  const applyPaintTargetToStroke = useCallback((target: HoverTarget | null): void => {
+    if (!target) return;
+
+    const props = latestPropsRef.current;
+    const targetEntry = sectionEntriesRef.current.get(target.sectionIndex);
+    const shouldPreviewColor = props.selectedColorIndex !== 0 && Boolean(targetEntry?.mesh);
+    const previewRgb = shouldPreviewColor
+      ? resolveVoxelRgb(props.selectedColorIndex, props.paletteColors, props.remapColor)
+      : null;
+    const previewColor = previewRgb ? new THREE.Color() : null;
+    let didUpdateInstanceColor = false;
+
+    for (const [voxelX, voxelY, voxelZ] of target.coords) {
+      const key = voxelKey(voxelX, voxelY, voxelZ);
+      if (paintedCoordsMapRef.current.has(key)) continue;
+
+      paintedCoordsMapRef.current.set(key, [voxelX, voxelY, voxelZ]);
+
+      if (previewRgb && previewColor && targetEntry?.mesh) {
+        const instanceId = targetEntry.instanceIndexByKey.get(key);
+        if (instanceId === undefined) continue;
+
+        const voxel = targetEntry.voxels[instanceId];
+        if (!voxel) continue;
+
+        const shade = computeTsNormalLighting(voxel.normal);
+        previewColor.setRGB(
+          Math.min(1, (previewRgb[0] / 255) * shade),
+          Math.min(1, (previewRgb[1] / 255) * shade),
+          Math.min(1, (previewRgb[2] / 255) * shade),
+          THREE.SRGBColorSpace,
+        );
+        targetEntry.mesh.setColorAt(instanceId, previewColor);
+        didUpdateInstanceColor = true;
+      }
+    }
+
+    if (didUpdateInstanceColor && targetEntry?.mesh?.instanceColor)
+      targetEntry.mesh.instanceColor.needsUpdate = true;
+  }, []);
+
+  /** Finalizes an active paint drag stroke and commits all deduplicated coordinates in a single batch. */
+  const finishPaintStroke = useCallback((): void => {
+    if (!isPaintingDragRef.current) return;
+
+    isPaintingDragRef.current = false;
+    const paintedCoords = Array.from(paintedCoordsMapRef.current.values());
+    paintedCoordsMapRef.current.clear();
+
+    if (paintedCoords.length > 0) latestPropsRef.current.onPaintVoxels(paintedCoords);
+  }, []);
+
   /** Initializes Three.js scene, Z-up camera, OrbitControls, lights, hover pools, and animation loop. */
   useEffect(() => {
     const container = containerRef.current;
@@ -623,12 +685,12 @@ export function VoxelViewport3D({
     };
     controlsRef.current = controls;
 
-    /** Balanced studio lighting preserving crisp palette colors alongside 36-normal TS shading. */
-    scene.add(new THREE.AmbientLight(0xffffff, 0.88));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 0.42);
+    /** Calibrated studio lighting compensating Three.js MeshLambertMaterial 1/pi attenuation alongside 36-normal TS shading. */
+    scene.add(new THREE.AmbientLight(0xffffff, 2.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.05);
     keyLight.position.set(-40, -50, 80);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.2);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.5);
     fillLight.position.set(45, 35, 30);
     scene.add(fillLight);
 
@@ -698,6 +760,17 @@ export function VoxelViewport3D({
     window.addEventListener('keyup', handleShiftToggle);
 
     const handlePointerMove = (event: PointerEvent): void => {
+      if (isPaintingDragRef.current) {
+        if ((event.buttons & 1) === 0 || latestPropsRef.current.activeTool !== 'paint') {
+          finishPaintStroke();
+          return;
+        }
+        const target = resolveHoverTarget(event.clientX, event.clientY);
+        updateHoverVisuals(target);
+        applyPaintTargetToStroke(target);
+        return;
+      }
+
       if (event.buttons !== 0) {
         clearHoverIndicators();
         return;
@@ -713,13 +786,21 @@ export function VoxelViewport3D({
 
     const handlePointerDown = (event: PointerEvent): void => {
       if (event.button !== 0) return;
+      const props = latestPropsRef.current;
       const target = resolveHoverTarget(event.clientX, event.clientY);
+
+      if (props.activeTool === 'paint') {
+        isPaintingDragRef.current = true;
+        paintedCoordsMapRef.current.clear();
+        applyPaintTargetToStroke(target);
+        updateHoverVisuals(target);
+        return;
+      }
+
       if (!target) return;
 
-      const props = latestPropsRef.current;
       if (props.activeTool === 'add') props.onAddVoxels(target.coords);
       else if (props.activeTool === 'remove') props.onRemoveVoxels(target.coords);
-      else if (props.activeTool === 'paint') props.onPaintVoxels(target.coords);
       else if (props.activeTool === 'eyedropper' && target.pickedColor !== null)
         props.onPickColor(target.pickedColor);
     };
@@ -733,6 +814,9 @@ export function VoxelViewport3D({
     domElement.addEventListener('pointerleave', handlePointerLeave);
     domElement.addEventListener('pointerdown', handlePointerDown);
     domElement.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('pointerup', finishPaintStroke);
+    window.addEventListener('pointercancel', finishPaintStroke);
+    window.addEventListener('blur', finishPaintStroke);
 
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -758,10 +842,16 @@ export function VoxelViewport3D({
       resizeObserver.disconnect();
       window.removeEventListener('keydown', handleShiftToggle);
       window.removeEventListener('keyup', handleShiftToggle);
+      window.removeEventListener('pointerup', finishPaintStroke);
+      window.removeEventListener('pointercancel', finishPaintStroke);
+      window.removeEventListener('blur', finishPaintStroke);
       domElement.removeEventListener('pointermove', handlePointerMove);
       domElement.removeEventListener('pointerleave', handlePointerLeave);
       domElement.removeEventListener('pointerdown', handlePointerDown);
       domElement.removeEventListener('contextmenu', handleContextMenu);
+
+      isPaintingDragRef.current = false;
+      paintedCoordsMapRef.current.clear();
 
       controls.dispose();
       ghostGeometry.dispose();
@@ -787,7 +877,18 @@ export function VoxelViewport3D({
       hoverRootRef.current = null;
       hoveredSectionIndexRef.current = null;
     };
-  }, [clearHoverIndicators, resolveHoverTarget, updateHoverVisuals]);
+  }, [
+    applyPaintTargetToStroke,
+    clearHoverIndicators,
+    finishPaintStroke,
+    resolveHoverTarget,
+    updateHoverVisuals,
+  ]);
+
+  /** Finalizes any active paint stroke immediately if the user switches away from the paint tool. */
+  useEffect(() => {
+    if (activeTool !== 'paint') finishPaintStroke();
+  }, [activeTool, finishPaintStroke]);
 
   /** Rebuilds the `z = 0` foundation grid and invisible ground plane whenever active section bounds change. */
   useEffect(() => {
@@ -833,20 +934,34 @@ export function VoxelViewport3D({
 
     const dummyMatrix = new THREE.Matrix4();
     const instanceColor = new THREE.Color();
+    const firstSectionScale = sections[0]?.scale || DEFAULT_VXL_SCALE;
+    const latestHiddenSections = latestPropsRef.current.hiddenSections;
+    const latestHvaMatrices = latestPropsRef.current.hvaMatrices;
 
     for (const section of sections) {
       const sectionGroup = new THREE.Group();
-      sectionGroup.visible = !hiddenSections.has(section.index);
+      sectionGroup.visible = !latestHiddenSections.has(section.index);
+      /** Applies section/HVA transform immediately on creation so no frame renders misaligned from the foundation grid. */
+      applySectionTransform(
+        sectionGroup,
+        section,
+        latestHvaMatrices?.[section.index],
+        firstSectionScale,
+      );
+
       const voxels = sectionVoxels.get(section.index) ?? [];
+      const instanceIndexByKey = new Map<number, number>();
 
       let instancedMesh: THREE.InstancedMesh | null = null;
       if (voxels.length > 0) {
         const cubeGeometry = new THREE.BoxGeometry(1, 1, 1);
         const cubeMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
         instancedMesh = new THREE.InstancedMesh(cubeGeometry, cubeMaterial, voxels.length);
+        instancedMesh.frustumCulled = false;
 
         for (let index = 0; index < voxels.length; index += 1) {
           const voxel = voxels[index];
+          instanceIndexByKey.set(voxelKey(voxel.x, voxel.y, voxel.z), index);
           dummyMatrix.makeTranslation(voxel.x + 0.5, voxel.y + 0.5, voxel.z + 0.5);
           instancedMesh.setMatrixAt(index, dummyMatrix);
 
@@ -872,9 +987,17 @@ export function VoxelViewport3D({
         group: sectionGroup,
         mesh: instancedMesh,
         voxels,
+        instanceIndexByKey,
       });
     }
-  }, [hiddenSections, paletteColors, remapColor, sectionVoxels, sections]);
+  }, [paletteColors, remapColor, sectionVoxels, sections]);
+
+  /** Toggles section group visibility without rebuilding GPU voxel geometries. */
+  useEffect(() => {
+    for (const [sectionIndex, entry] of sectionEntriesRef.current.entries()) {
+      entry.group.visible = !hiddenSections.has(sectionIndex);
+    }
+  }, [hiddenSections]);
 
   /** Applies composed section bounds and per-frame `.hva` (or tailer fallback) transforms to all sections, foundation grid, and hover indicators. */
   useEffect(() => {
