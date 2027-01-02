@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.4](https://github.com/stxrdust999/tibsun_editor/compare/v0.1.3...v0.1.4) (2027-01-02)
+
+
+### Novidades
+
+* **auto-pal:** seleciona paletas de animação e neve via rules.ini e art.ini ([169e110](https://github.com/stxrdust999/tibsun_editor/commit/169e11050790ce01cb6bb406e67ad95eb2f575ae))
+
+
+### Correções
+
+* **ci:** usa headBranchName do PR do release-please no sync do Cargo.lock ([40e2ac0](https://github.com/stxrdust999/tibsun_editor/commit/40e2ac05798ef66c86f161dc19f949a955d64290))
+* **tauri:** adiciona permissão core:window:allow-destroy para fechar janela ([5a9ddd5](https://github.com/stxrdust999/tibsun_editor/commit/5a9ddd5c31019f117bed85991924e2febdea53e1))
+* **vxl-studio:** aplica escala HVA e bounds em modelos VXL multi-seção ([8efbcfa](https://github.com/stxrdust999/tibsun_editor/commit/8efbcfa26ec0026fe9105178f3530a7907ddefce))
+* **vxl-studio:** recalibra iluminação, sincroniza seções ao grid e adiciona pintura contínua ([df35e42](https://github.com/stxrdust999/tibsun_editor/commit/df35e42d0cd6c2fbb50b00dd49e8ddf9a171c228))
+* **workbench:** persiste e restaura paleta ativa por aba gráfica ([452c599](https://github.com/stxrdust999/tibsun_editor/commit/452c5990c3b574f3fc7050ddccd4cac01cff744d))
+
 ## [0.1.3](https://github.com/stxrdust999/tibsun_editor/compare/v0.1.2...v0.1.3) (2026-12-28)
 
 
