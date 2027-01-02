@@ -3746,7 +3746,7 @@ dependencies = [
 
 [[package]]
 name = "tibsun_editor"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "image",
  "notify",
@@ -4021,7 +4021,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "ts-cli"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "clap",
  "image",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "ts-formats"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "byteorder",
  "crc32fast",
@@ -4047,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "ts-mod-engine"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "image",
  "serde",
