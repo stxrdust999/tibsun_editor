@@ -27,7 +27,7 @@ jobs:
         if: ${{ steps.release.outputs.pr != '' }}
         uses: actions/checkout@v4
         with:
-          ref: release-please--branches--main
+          ref: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Rust toolchain for Cargo.lock sync
