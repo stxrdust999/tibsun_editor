@@ -18,3 +18,4 @@ Esta pasta reúne especificações de backlog para funcionalidades planejadas pa
 - [06 — Modo Transacional Opt-in e Histórico de Desfazer/Refazer (`Ctrl+Z` / `Ctrl+Y`)](06-modo-transacional-e-undo-redo.md) — `planejado`
 - [07 — Melhorias e Correções Encontradas em Uso em Produção](07-melhorias-e-correcoes-de-uso-em-producao.md) — `concluído`
 - [08 — Melhorias de Câmera 3D e Cor de Fundo no VXL Studio](08-vxl-studio-camera-e-fundo.md) — `planejado`
+- [09 — Refinamento Geral de UI em Todos os Módulos](09-refinamento-geral-ui.md) — `planejado`
